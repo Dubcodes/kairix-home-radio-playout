@@ -5,6 +5,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+from operational import defaults_from_config
 
 SCHEMA_VERSION = 2
 FOLDERS = {'music': 'Music', 'advert': 'Advertisements',
@@ -82,6 +83,7 @@ def normalize(raw):
     timeout = cfg['xschedule']['timeout_seconds']
     if type(timeout) not in (int, float) or not math.isfinite(timeout) or not .05 <= timeout <= 60:
         raise ValueError('Invalid xschedule.timeout_seconds')
+    defaults_from_config(cfg)
     return cfg
 
 
