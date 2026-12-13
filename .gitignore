@@ -1,0 +1,47 @@
+# Local settings and credentials
+/config.json
+/settings.json
+/radio-recovery.json
+/radio-recovery.tmp
+.env
+.env.*
+!.env.example
+/local-only/
+# Runtime data, user audio, logs and caches
+/Data/
+/Logs/
+/Backups/
+/Cache/
+/Music/
+/Advertisements/
+/Specials/
+/Required Playouts/
+*.log
+*.log.*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.tmp
+*.mp3
+*.wav
+*.flac
+*.ogg
+*.m4a
+*.aac
+*.wma
+*.opus
+*.aiff
+*.mp4
+*.fseq
+*.xsq
+# Python / tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+build/
+dist/
+*.egg-info/

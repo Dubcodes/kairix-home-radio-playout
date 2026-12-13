@@ -1,0 +1,28 @@
+{
+  "music_folder": "C:/Christmas/Music",
+  "advert_folder": "C:/Christmas/Advertisements",
+  "music_per_cycle": [1, 2],
+  "advert_per_cycle": [1, 2],
+  "volume": 80,
+  "fade_seconds": 1.5,
+  "finish_advert": true,
+  "show_cooldown_seconds": 120,
+  "poll_seconds": 0.5,
+  "auto_start": false,
+  "audio_device_id": "",
+  "xschedule": {
+    "url": "http://127.0.0.1:80",
+    "playlist": "Christmas Shows",
+    "timeout_seconds": 1.5
+  },
+  "mqtt": {
+    "enabled": false,
+    "host": "YOUR_MQTT_BROKER_IP",
+    "port": 1883,
+    "username": "",
+    "password": "",
+    "tls": false,
+    "topic": "christmas/radio",
+    "device_id": "christmas_radio"
+  }
+}

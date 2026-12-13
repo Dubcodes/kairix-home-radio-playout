@@ -1,0 +1,221 @@
+type: custom:vertical-stack-in-card
+cards:
+  - type: custom:button-card
+    entity: sensor.christmas_radio_playback_mode
+    triggers_update:
+      - sensor.christmas_radio_now_playing
+      - binary_sensor.christmas_radio_xschedule_connection
+      - sensor.xlights_scheduler_xschedule_192_168_1_100_80_song_remaining
+    show_label: true
+    show_state: false
+    icon: |
+      [[[ return ({music:'mdi:music-note',advert:'mdi:microphone',show:'mdi:pine-tree',show_queued:'mdi:microphone',fading:'mdi:volume-minus',stopped:'mdi:radio-off'})[entity.state] || 'mdi:radio'; ]]]
+    name: |
+      [[[
+        const m = entity.state;
+        if (m === 'stopped') return 'Radio off';
+        if (['unknown','unavailable'].includes(m)) return 'Controller offline';
+        const raw = states['sensor.christmas_radio_now_playing']?.state || '';
+        if (['','unknown','unavailable'].includes(raw)) return m === 'show' ? 'Christmas light show' : 'Waiting for next track';
+        const t = raw.replace(/\.(mp3|flac|wav|ogg|m4a|aac|opus|wma|aiff)$/i,'').replace(/^\d+\.\s*/,'').replace(/\s*\(SPOTISAVER\)$/i,'');
+        const split = t.indexOf(' - ');
+        return split >= 0 ? t.slice(split+3) : t;
+      ]]]
+    label: |
+      [[[
+        const m = entity.state;
+        const raw = states['sensor.christmas_radio_now_playing']?.state || '';
+        if (['stopped','unknown','unavailable'].includes(m)) return 'Christmas Radio';
+        if (m === 'advert' || m === 'show_queued') return 'Station break';
+        const t = raw.replace(/^\d+\.\s*/,'');
+        const split = t.indexOf(' - ');
+        return split >= 0 ? t.slice(0,split) : (m === 'show' ? 'Christmas light show' : 'Christmas Radio');
+      ]]]
+    custom_fields:
+      station: CHRISTMAS RADIO
+      status: |
+        [[[
+          return ({music:'● ON AIR',advert:'● AD BREAK',show:'● LIVE SHOW',show_queued:'● SHOW QUEUED',fading:'● FADING OUT',waiting_for_xschedule:'● WAITING',radio_idle:'● READY',stopped:'OFF AIR'})[entity.state] || 'OFFLINE';
+        ]]]
+      footer: |
+        [[[
+          if (entity.state === 'show') {
+            const raw = states['sensor.xlights_scheduler_xschedule_192_168_1_100_80_song_remaining']?.state;
+            const n = Number(raw);
+            if (raw !== undefined && raw !== '' && Number.isFinite(n)) {
+              const s = Math.max(0,Math.ceil(n));
+              return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')} remaining`;
+            }
+            return 'Show in progress';
+          }
+          if (entity.state === 'show_queued') return 'Show starts after this advertisement';
+          if (entity.state === 'fading') return 'Preparing the light show';
+          const c = states['binary_sensor.christmas_radio_xschedule_connection']?.state;
+          return c === 'on' ? 'Light show system ready' : 'xSchedule unavailable';
+        ]]]
+    tap_action:
+      action: none
+    styles:
+      card:
+        - padding: 18px 16px 14px
+        - border: none
+        - box-shadow: none
+        - border-radius: 0
+        - background: |
+            [[[ return entity.state === 'show' ? 'linear-gradient(135deg, rgba(34,197,94,.18), transparent 90%)' : 'linear-gradient(135deg, rgba(59,130,246,.15), transparent 90%)'; ]]]
+      grid:
+        - grid-template-areas: '"station station status" "i n n" "i l l" "footer footer footer"'
+        - grid-template-columns: 64px minmax(0, 1fr) auto
+        - grid-template-rows: min-content auto auto min-content
+        - column-gap: 14px
+        - row-gap: 5px
+      img_cell:
+        - width: 64px
+        - height: 64px
+        - border-radius: 16px
+        - background: rgba(128, 128, 128, 0.12)
+        - align-self: center
+      icon:
+        - width: 34px
+        - color: |
+            [[[ return entity.state === 'show' ? '#4ade80' : ['advert','show_queued','fading'].includes(entity.state) ? '#fbbf24' : ['music','radio_idle'].includes(entity.state) ? '#60a5fa' : 'var(--secondary-text-color)'; ]]]
+      name:
+        - justify-self: start
+        - align-self: end
+        - text-align: left
+        - white-space: normal
+        - overflow-wrap: anywhere
+        - font-size: 21px
+        - font-weight: 600
+        - line-height: 1.2
+      label:
+        - justify-self: start
+        - align-self: start
+        - text-align: left
+        - white-space: normal
+        - overflow-wrap: anywhere
+        - font-size: 13px
+        - color: var(--secondary-text-color)
+      custom_fields:
+        station:
+          - justify-self: start
+          - font-size: 10px
+          - font-weight: 700
+          - letter-spacing: 1.2px
+          - color: var(--secondary-text-color)
+          - padding-bottom: 13px
+        status:
+          - justify-self: end
+          - font-size: 10px
+          - font-weight: 700
+          - letter-spacing: .6px
+          - color: |
+              [[[ return entity.state === 'show' ? '#4ade80' : ['advert','show_queued','fading'].includes(entity.state) ? '#fbbf24' : entity.state === 'music' ? '#60a5fa' : 'var(--secondary-text-color)'; ]]]
+          - padding-bottom: 13px
+        footer:
+          - justify-self: start
+          - padding-top: 10px
+          - font-size: 12px
+          - font-variant-numeric: tabular-nums
+          - color: |
+              [[[ return states['binary_sensor.christmas_radio_xschedule_connection']?.state === 'on' ? 'var(--secondary-text-color)' : '#f87171'; ]]]
+  - type: horizontal-stack
+    cards:
+      - type: custom:button-card
+        entity: switch.christmas_radio_radio
+        name: '[[[ return entity.state === "on" ? "Stop radio" : "Start radio"; ]]]'
+        icon: '[[[ return entity.state === "on" ? "mdi:stop" : "mdi:play"; ]]]'
+        tap_action:
+          action: toggle
+        styles:
+          card:
+            - height: 76px
+            - margin: 4px 0 4px 8px
+            - border-radius: 14px
+            - border: none
+            - box-shadow: none
+            - background: rgba(128,128,128,.09)
+          icon:
+            - width: 26px
+            - color: '[[[ return entity.state === "on" ? "#60a5fa" : "var(--secondary-text-color)"; ]]]'
+          name:
+            - font-size: 12px
+            - font-weight: 500
+      - type: custom:button-card
+        entity: button.christmas_radio_skip_radio_track
+        triggers_update:
+          - sensor.christmas_radio_playback_mode
+        name: Skip track
+        icon: mdi:skip-next
+        tap_action:
+          action: '[[[ return ["music","advert"].includes(states["sensor.christmas_radio_playback_mode"]?.state) ? "call-service" : "none"; ]]]'
+          service: button.press
+          service_data:
+            entity_id: button.christmas_radio_skip_radio_track
+        styles:
+          card:
+            - height: 76px
+            - margin: 4px 0
+            - border-radius: 14px
+            - border: none
+            - box-shadow: none
+            - background: rgba(128,128,128,.09)
+            - opacity: '[[[ return ["music","advert"].includes(states["sensor.christmas_radio_playback_mode"]?.state) ? 1 : .45; ]]]'
+          icon:
+            - width: 26px
+            - color: var(--primary-text-color)
+          name:
+            - font-size: 12px
+            - font-weight: 500
+      - type: custom:button-card
+        entity: sensor.christmas_radio_playback_mode
+        triggers_update:
+          - switch.christmas_radio_radio
+          - binary_sensor.christmas_radio_xschedule_connection
+        name: |
+          [[[ return entity.state === 'show' ? 'Stop show' : ['show_queued','fading','waiting_for_xschedule'].includes(entity.state) ? 'Please wait' : 'Play show'; ]]]
+        icon: '[[[ return entity.state === "show" ? "mdi:stop" : ["show_queued","fading","waiting_for_xschedule"].includes(entity.state) ? "mdi:timer-sand" : "mdi:pine-tree"; ]]]'
+        tap_action:
+          action: |
+            [[[
+              if (entity.state === 'show') return 'call-service';
+              return ['music','advert','radio_idle'].includes(entity.state) && states['switch.christmas_radio_radio']?.state === 'on' && states['binary_sensor.christmas_radio_xschedule_connection']?.state === 'on' ? 'call-service' : 'none';
+            ]]]
+          service: button.press
+          service_data:
+            entity_id: '[[[ return entity.state === "show" ? "button.xlights_scheduler_xschedule_192_168_1_100_80_stop_all_now" : "button.christmas_radio_play_random_show"; ]]]'
+        styles:
+          card:
+            - height: 76px
+            - margin: 4px 8px 4px 0
+            - border-radius: 14px
+            - border: none
+            - box-shadow: none
+            - background: '[[[ return entity.state === "show" ? "rgba(239,68,68,.19)" : "rgba(34,197,94,.17)"; ]]]'
+          icon:
+            - width: 28px
+            - color: '[[[ return entity.state === "show" ? "#f87171" : "#4ade80"; ]]]'
+          name:
+            - font-size: 12px
+            - font-weight: 600
+            - color: '[[[ return entity.state === "show" ? "#f87171" : "#4ade80"; ]]]'
+  - type: entities
+    show_header_toggle: false
+    entities:
+      - entity: number.christmas_radio_radio_volume
+        name: Radio volume
+        icon: mdi:volume-high
+      - entity: number.xlights_scheduler_xschedule_192_168_1_100_80_brightness
+        name: Show brightness
+        icon: mdi:brightness-6
+      - type: divider
+      - entity: switch.christmas_radio_automatic_shows
+        name: Viewer-triggered shows
+        icon: mdi:account-eye-outline
+    card_mod:
+      style: |
+        ha-card { border: none; box-shadow: none; background: transparent; }
+        #states { padding-top: 8px; padding-bottom: 12px; }
+card_mod:
+  style: |
+    ha-card { border-radius: 20px; overflow: hidden; }
