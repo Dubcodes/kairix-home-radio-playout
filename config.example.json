@@ -1,8 +1,29 @@
 {
-  "music_folder": "C:/Christmas/Music",
-  "advert_folder": "C:/Christmas/Advertisements",
-  "music_per_cycle": [1, 2],
-  "advert_per_cycle": [1, 2],
+  "schema_version": 2,
+  "music_folders": [
+    "Music"
+  ],
+  "advert_folders": [
+    "Advertisements"
+  ],
+  "special_folders": [
+    "Specials"
+  ],
+  "required_folders": [
+    "Required Playouts"
+  ],
+  "music_per_cycle": [
+    1,
+    2
+  ],
+  "advert_per_cycle": [
+    1,
+    2
+  ],
+  "recursive_scan": true,
+  "library_refresh_seconds": 30,
+  "library_max_entries": 10000,
+  "library_scan_seconds": 5,
   "volume": 80,
   "fade_seconds": 1.5,
   "finish_advert": true,
@@ -11,13 +32,14 @@
   "auto_start": false,
   "audio_device_id": "",
   "xschedule": {
+    "enabled": false,
     "url": "http://127.0.0.1:80",
     "playlist": "Christmas Shows",
     "timeout_seconds": 1.5
   },
   "mqtt": {
     "enabled": false,
-    "host": "YOUR_MQTT_BROKER_IP",
+    "host": "",
     "port": 1883,
     "username": "",
     "password": "",

@@ -1,0 +1,120 @@
+"""Versioned private configuration; paths are relative to the config directory."""
+import copy
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+
+SCHEMA_VERSION = 2
+FOLDERS = {'music': 'Music', 'advert': 'Advertisements',
+           'special': 'Specials', 'required': 'Required Playouts'}
+DEFAULTS = {
+    'schema_version': SCHEMA_VERSION,
+    **{kind + '_folders': [folder] for kind, folder in FOLDERS.items()},
+    'music_per_cycle': [1, 2], 'advert_per_cycle': [1, 2],
+    'recursive_scan': True, 'library_refresh_seconds': 30,
+    'library_max_entries': 10000, 'library_scan_seconds': 5,
+    'volume': 80, 'fade_seconds': 1.5, 'finish_advert': True,
+    'show_cooldown_seconds': 120, 'poll_seconds': .5, 'auto_start': False,
+    'audio_device_id': '',
+    'xschedule': {'enabled': False, 'url': 'http://127.0.0.1:80',
+                  'playlist': 'Christmas Shows', 'timeout_seconds': 1.5},
+    'mqtt': {'enabled': False, 'host': '', 'port': 1883, 'username': '',
+             'password': '', 'tls': False, 'topic': 'christmas/radio',
+             'device_id': 'christmas_radio'},
+}
+
+
+def validate_ratio(value, key):
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(type(v) is not int for v in value)
+            or not 0 <= value[0] <= value[1] <= 100):
+        raise ValueError(key + ' must be [min,max] with 0 <= min <= max <= 100')
+
+
+def normalize(raw):
+    if not isinstance(raw, dict):
+        raise ValueError('Configuration must be a JSON object')
+    version = raw.get('schema_version', 1)
+    if type(version) is not int or version not in (1, SCHEMA_VERSION):
+        raise ValueError('Unsupported configuration schema_version')
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg.update(copy.deepcopy(raw))
+    for key in ('xschedule', 'mqtt'):
+        supplied = raw.get(key, {})
+        if not isinstance(supplied, dict):
+            raise ValueError(key + ' must be an object')
+        cfg[key] = dict(DEFAULTS[key], **supplied)
+    # v0.1.x always used xSchedule; do not silently disable working installations.
+    if version == 1 and 'xschedule' in raw:
+        cfg['xschedule']['enabled'] = raw['xschedule'].get('enabled', True)
+    cfg['schema_version'] = SCHEMA_VERSION
+    for kind in FOLDERS:
+        key, old = kind + '_folders', kind + '_folder'
+        if key not in raw and old in raw:
+            cfg[key] = [raw[old]]
+        cfg.pop(old, None)
+        paths = cfg[key]
+        if (not isinstance(paths, list) or
+                any(not isinstance(p, str) or not p.strip() for p in paths)):
+            raise ValueError(key + ' must be an array of nonempty paths (or [])')
+    for key in ('music_per_cycle', 'advert_per_cycle'):
+        validate_ratio(cfg[key], key)
+    for key, low, high in (
+        ('volume', 0, 100), ('fade_seconds', 0, 60),
+        ('show_cooldown_seconds', 0, 86400), ('poll_seconds', .05, 60),
+        ('library_refresh_seconds', 1, 86400), ('library_scan_seconds', .01, 60),
+        ('library_max_entries', 1, 1000000),
+    ):
+        val = cfg[key]
+        if (type(val) not in (int, float) or not math.isfinite(val)
+                or not low <= val <= high):
+            raise ValueError('Invalid ' + key)
+    if type(cfg['library_max_entries']) is not int:
+        raise ValueError('library_max_entries must be an integer')
+    for key in ('recursive_scan', 'finish_advert', 'auto_start'):
+        if type(cfg[key]) is not bool:
+            raise ValueError(key + ' must be a boolean')
+    for section in ('mqtt', 'xschedule'):
+        if type(cfg[section]['enabled']) is not bool:
+            raise ValueError(section + '.enabled must be a boolean')
+    timeout = cfg['xschedule']['timeout_seconds']
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or not .05 <= timeout <= 60:
+        raise ValueError('Invalid xschedule.timeout_seconds')
+    return cfg
+
+
+def load_config(path, *, migrate=False, create_folders=False):
+    path = Path(path).resolve()
+    raw = json.loads(path.read_text(encoding='utf-8-sig'))
+    cfg = normalize(raw)
+    resolved = {}
+    for kind in FOLDERS:
+        paths = []
+        for folder in cfg[kind + '_folders']:
+            expanded = os.path.expandvars(folder)
+            if not expanded.strip():
+                raise ValueError('Expanded folder path must not be empty')
+            p = Path(expanded).expanduser()
+            paths.append(p if p.is_absolute() else path.parent / p)
+        resolved[kind + '_folders'] = paths
+    if migrate and cfg != raw:
+        # Keep three original-byte backups, then replace atomically. Failure aborts
+        # startup rather than running with silently different settings on disk.
+        for n in (2, 1):
+            source = path.with_name(path.name + f'.bak.{n}')
+            if source.exists():
+                os.replace(source, path.with_name(path.name + f'.bak.{n + 1}'))
+        shutil.copy2(path, path.with_name(path.name + '.bak.1'))
+        temp = path.with_name(path.name + '.tmp')
+        try:
+            temp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+    if create_folders:
+        for folder in FOLDERS.values():
+            (path.parent / folder).mkdir(exist_ok=True)
+    cfg.update(resolved)
+    return cfg

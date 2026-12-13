@@ -1,4 +1,4 @@
-"""Christmas Radio v0.1.2 — single-owner playback coordinator."""
+"""Kairix Home Radio Playout v0.2.0-dev — single-owner playback coordinator."""
 import argparse
 import faulthandler
 import json
@@ -13,10 +13,11 @@ import threading
 import time
 from urllib.parse import urlencode, quote
 from urllib.request import urlopen
+from configuration import FOLDERS, load_config
+from library import EXTENSIONS, LibraryIndex, roots, scan, scan_folders
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger('radio')
-EXTENSIONS = {'.mp3', '.wav', '.flac', '.ogg', '.m4a', '.aac', '.wma', '.opus'}
 
 
 def disable_quickedit():
@@ -63,13 +64,10 @@ class Watchdog:
                     os._exit(75)
 
 
-def scan(folder):
-    return sorted(p for p in Path(folder).rglob('*') if p.is_file() and p.suffix.lower() in EXTENSIONS)
-
-
 class Rotation:
-    def __init__(self, config):
+    def __init__(self, config, libraries=None):
         self.config = config
+        self.libraries = libraries
         self.kind = 'music'
         self.remaining = 0
         self.used = {'music': set(), 'advert': set()}
@@ -77,19 +75,22 @@ class Rotation:
         self.counts = {'music': 0, 'advert': 0}
 
     def next(self):
-        libraries = {k: scan(self.config[k + '_folder']) for k in self.used}
+        libraries = (self.libraries.snapshot() if self.libraries is not None else
+                     {k: scan_folders(roots(self.config, k), recursive=self.config.get('recursive_scan', True)).files for k in FOLDERS})
         self.counts = {k: len(v) for k, v in libraries.items()}
         for _ in range(2):
             k = self.kind
+            minimum, maximum = self.config[k + '_per_cycle']
+            self.remaining = min(self.remaining, maximum)
             if self.remaining <= 0:
-                self.remaining = random.randint(*self.config[k + '_per_cycle'])
+                self.remaining = random.randint(minimum, maximum)
             files = libraries[k]
-            if files:
+            if files and self.remaining > 0:
                 self.used[k].intersection_update(files)
                 candidates = [p for p in files if p not in self.used[k]]
                 if not candidates:
                     self.used[k].clear()
-                    candidates = files[:]
+                    candidates = list(files)
                 if len(candidates) > 1 and self.last[k] in candidates:
                     candidates.remove(self.last[k])
                 chosen = random.choice(candidates)
@@ -262,9 +263,9 @@ class Audio:
 
 
 class Controller:
-    def __init__(self, cfg, audio, scheduler, clock=time.monotonic):
+    def __init__(self, cfg, audio, scheduler, clock=time.monotonic, libraries=None):
         self.cfg, self.audio, self.scheduler, self.clock = cfg, audio, scheduler, clock
-        self.rotation = Rotation(cfg)
+        self.rotation = Rotation(cfg, libraries)
         self.enabled = cfg.get('auto_start', False)
         self.auto_shows = True
         self.volume = cfg['volume']
@@ -304,6 +305,7 @@ class Controller:
         elif cmd == 'auto_shows':
             self.auto_shows = str(value).upper() == 'ON'
         elif cmd in ('play_show', 'viewer_show'):
+            if self.scheduler is None: return
             if cmd == 'viewer_show' and not self.auto_shows: return
             if not self.enabled or self.pending or self.busy or not self.online or self.status.get('status') != 'idle': return
             if cmd == 'viewer_show' and self.clock() < self.cooldown_until: return
@@ -311,6 +313,7 @@ class Controller:
             LOG.info('Show requested (%s)', cmd)
 
     def poll(self, now):
+        if self.scheduler is None: return
         if now < self.poll_at: return
         self.poll_at = now + self.cfg['poll_seconds']
         try:
@@ -357,7 +360,7 @@ class Controller:
     def tick(self):
         now = self.clock()
         self.poll(now)
-        if self.busy or not self.online:
+        if self.scheduler is not None and (self.busy or not self.online):
             self.stop_audio()
             self.pending = False
             self.mode = 'show' if self.online and self.status.get('status') != 'idle' else 'waiting_for_xschedule'
@@ -390,7 +393,8 @@ class Controller:
             try:
                 selection = self.rotation.next()
                 if selection is None:
-                    self.error = 'No audio files in either folder'
+                    self.error = ('Rotation disabled' if all(self.cfg[k + '_per_cycle'] == [0, 0] for k in ('music', 'advert'))
+                                  else 'No playable files in enabled rotation categories')
                     self.retry_at = now + 5
                     self.mode = 'radio_idle'
                     return
@@ -408,20 +412,28 @@ class Controller:
 
     def snapshot(self):
         pos, length = self.audio.position() if self.track else (0, 0)
+        counts = ({kind: len(files) for kind, files in self.rotation.libraries.snapshot().items()}
+                  if self.rotation.libraries else self.rotation.counts)
         return {'mode': self.mode, 'enabled': 'ON' if self.enabled else 'OFF',
                 'auto_shows': 'ON' if self.auto_shows else 'OFF', 'volume': self.volume,
                 'track': self.status.get('step', '') if self.mode == 'show' else (self.track.name if self.track else ''),
                 'category': self.kind or ('show' if self.mode == 'show' else ''),
                 'position_ms': self.status.get('positionms', 0) if self.mode == 'show' else pos,
                 'duration_ms': self.status.get('lengthms', 0) if self.mode == 'show' else length,
-                'xschedule': 'ON' if self.online else 'OFF', 'music_count': self.rotation.counts['music'],
-                'advert_count': self.rotation.counts['advert'], 'error': self.error}
+                'xschedule': 'ON' if self.online else 'OFF', 'music_count': counts['music'],
+                'advert_count': counts['advert'],
+                'special_count': counts.get('special', 0),
+                'required_count': counts.get('required', 0),
+                'xschedule_enabled': self.scheduler is not None,
+                'library_diagnostics': list(self.rotation.libraries.diagnostics) if self.rotation.libraries else [],
+                'error': self.error}
 
 
 class MQTT:
-    def __init__(self, cfg, commands):
+    def __init__(self, cfg, commands, scheduler_enabled=True):
         import paho.mqtt.client as mqtt
         self.cfg, self.commands = cfg, commands
+        self.scheduler_enabled = scheduler_enabled
         self.base = cfg.get('topic', 'christmas/radio').rstrip('/')
         self.uid = cfg.get('device_id', 'christmas_radio')
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.uid)
@@ -459,18 +471,22 @@ class MQTT:
             elif cmd in ('volume', 'auto_shows'): self.commands.put((cmd, value, time.monotonic()))
 
     def discover(self):
-        common = {'availability_topic': self.base + '/availability', 'device': {'identifiers': [self.uid], 'name': 'Christmas Radio', 'manufacturer': 'Kairix', 'model': 'Radio Controller', 'sw_version': '0.1.2'}}
+        common = {'availability_topic': self.base + '/availability', 'device': {'identifiers': [self.uid], 'name': 'Christmas Radio', 'manufacturer': 'Kairix', 'model': 'Radio Controller', 'sw_version': '0.2.0-dev'}}
         def entity(component, key, name, **fields):
             payload = dict(common, name=name, unique_id=self.uid + '_' + key, **fields)
             self.client.publish(f'homeassistant/{component}/{self.uid}/{key}/config', json.dumps(payload), qos=1, retain=True)
         def state(key): return {'state_topic': self.base + '/state', 'value_template': '{{ value_json.' + key + ' }}'}
         for key, name in [('mode','Playback mode'), ('track','Now playing'), ('category','Track category'), ('music_count','Music tracks'), ('advert_count','Advertisements'), ('error','Last error')]:
             entity('sensor', key, name, **state(key))
-        entity('binary_sensor', 'xschedule', 'xSchedule connection', **state('xschedule'), device_class='connectivity')
-        for key, name in [('enabled','Radio'), ('auto_shows','Automatic shows')]:
+        if self.scheduler_enabled:
+            entity('binary_sensor', 'xschedule', 'xSchedule connection', **state('xschedule'), device_class='connectivity')
+        else:
+            for component, key in [('binary_sensor', 'xschedule'), ('switch', 'auto_shows'), ('button', 'play_show')]:
+                self.client.publish(f'homeassistant/{component}/{self.uid}/{key}/config', '', qos=1, retain=True)
+        for key, name in [('enabled','Radio')] + ([('auto_shows','Automatic shows')] if self.scheduler_enabled else []):
             entity('switch', key, name, **state(key), command_topic=self.base + '/set/' + key)
         entity('number', 'volume', 'Radio volume', **state('volume'), command_topic=self.base + '/set/volume', min=0, max=100, step=1, mode='slider', unit_of_measurement='%')
-        for key, name in [('play_show','Play random show'), ('skip','Skip radio track')]:
+        for key, name in [('skip','Skip radio track')] + ([('play_show','Play random show')] if self.scheduler_enabled else []):
             entity('button', key, name, command_topic=self.base + '/command', payload_press=key)
 
     def publish(self, snapshot):
@@ -481,20 +497,6 @@ class MQTT:
             self.client.publish(self.base + '/availability', 'offline', qos=1, retain=True).wait_for_publish(timeout=2)
         self.client.disconnect()
         self.client.loop_stop()
-
-
-def load_config(path):
-    cfg = json.loads(Path(path).read_text(encoding='utf-8-sig'))
-    for k in ('music_folder', 'advert_folder'):
-        p = Path(os.path.expandvars(cfg[k])).expanduser()
-        if not p.is_absolute(): p = Path(path).resolve().parent / p
-        cfg[k] = p
-    for k in ('music_per_cycle','advert_per_cycle'):
-        a,b = cfg[k]
-        if not (isinstance(a,int) and isinstance(b,int) and 1 <= a <= b <= 100): raise ValueError(k + ' must be [min,max] with 1 <= min <= max <= 100')
-    if not 0 <= cfg['volume'] <= 100 or cfg['fade_seconds'] < 0 or cfg['poll_seconds'] <= 0 or cfg['show_cooldown_seconds'] < 0:
-        raise ValueError('Invalid volume or timing settings')
-    return cfg
 
 
 def console(commands):
@@ -510,22 +512,30 @@ def main():
     parser.add_argument('--simulate', action='store_true', help='Real radio audio, fake 10-second shows, no MQTT')
     parser.add_argument('--recover', action='store_true', help='Restore runtime settings after watchdog restart')
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.StreamHandler(), RotatingFileHandler(ROOT/'radio.log', maxBytes=2_000_000, backupCount=3, encoding='utf-8')])
-    disable_quickedit()
-    cfg = load_config(args.config)
-    scheduler = SimScheduler() if args.simulate else Scheduler(cfg['xschedule'])
     if args.check and args.simulate:
         parser.error('--check and --simulate are separate modes')
+    cfg = load_config(args.config, migrate=not (args.check or args.simulate), create_folders=not args.check)
+    scheduler = SimScheduler() if args.simulate else (Scheduler(cfg['xschedule']) if cfg['xschedule']['enabled'] else None)
     if args.check:
-        for key in ('music_folder','advert_folder'):
-            print(f'{key}: {cfg[key]} — {len(scan(cfg[key]))} supported audio files; exists={cfg[key].is_dir()}')
-        print('Status:', json.dumps(scheduler.status(), indent=2))
-        print('Playlists:', json.dumps(scheduler.playlists(), indent=2))
-        print('Eligible show steps:', json.dumps(scheduler.steps(), indent=2))
+        for kind in FOLDERS:
+            result = scan_folders(cfg[kind + '_folders'], recursive=cfg['recursive_scan'], max_entries=cfg['library_max_entries'], seconds=cfg['library_scan_seconds'])
+            print(f'{kind}: {len(result.files)} supported audio files')
+            for message in result.diagnostics: print(message)
+        if scheduler is not None:
+            print('Status:', json.dumps(scheduler.status(), indent=2))
+            print('Playlists:', json.dumps(scheduler.playlists(), indent=2))
+            print('Eligible show steps:', json.dumps(scheduler.steps(), indent=2))
+        else:
+            print('xSchedule disabled; no API requests made')
         return
+    runtime_root = Path(args.config).resolve().parent
+    log_name = 'radio-simulation.log' if args.simulate else 'radio.log'
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.StreamHandler(), RotatingFileHandler(runtime_root/log_name, maxBytes=2_000_000, backupCount=3, encoding='utf-8')])
+    disable_quickedit()
     commands = queue.Queue()
     audio = Audio(cfg)
-    controller = Controller(cfg, audio, scheduler)
+    libraries = LibraryIndex(cfg)
+    controller = Controller(cfg, audio, scheduler, libraries=libraries)
     recovery_file = Path(args.config).resolve().with_name('radio-recovery.json')
     if args.recover and not args.simulate:
         try:
@@ -537,12 +547,17 @@ def main():
         except Exception:
             LOG.exception('Could not restore radio settings; using configuration defaults')
     saved_settings = None
-    watchdog = Watchdog(ROOT/'watchdog.log')
+    watchdog = Watchdog(runtime_root/('watchdog-simulation.log' if args.simulate else 'watchdog.log'))
     mqtt = None
     try:
-        if cfg['mqtt']['enabled'] and not args.simulate: mqtt = MQTT(cfg['mqtt'], commands)
+        if cfg['mqtt']['enabled'] and not args.simulate:
+            try:
+                mqtt = MQTT(cfg['mqtt'], commands, scheduler_enabled=scheduler is not None)
+            except Exception:
+                LOG.exception('MQTT unavailable; continuing local radio playback')
         threading.Thread(target=console, args=(commands,), daemon=True).start()
-        print('Commands: start | stop | skip | play_show | viewer_show | volume 70 | status | quit')
+        show_commands = ' | play_show | viewer_show | auto_shows ON/OFF' if scheduler is not None else ''
+        print('Commands: start | stop | skip' + show_commands + ' | volume 70 | status | quit')
         if args.simulate: print('SIMULATION: no real xSchedule commands or MQTT; audio is real.')
         last_publish = 0
         while True:
@@ -583,6 +598,7 @@ def main():
             audio.close()
             if mqtt: mqtt.close()
         finally:
+            libraries.close()
             watchdog.stop.set()
 
 
