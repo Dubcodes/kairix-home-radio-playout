@@ -283,6 +283,7 @@ class StandaloneTests(TemporaryProject):
     def test_mqtt_startup_failure_does_not_prevent_playback(self):
         self.config({'auto_start': True, 'mqtt': {'enabled': True}})
         commands = queue.Queue()
+        commands.put(('volume', 0, __import__('time').monotonic() - 16))
         audio = FakeAudio()
         audio.close = Mock()
         index = Mock()
@@ -307,6 +308,7 @@ class StandaloneTests(TemporaryProject):
                 self.assertLogs('radio', level='ERROR'):
             main()
         self.assertEqual(played, ['music'])
+        self.assertEqual(audio.level, 80)  # stale queued setting was not replayed
         audio.close.assert_called_once()
         index.close.assert_called_once()
 
@@ -324,7 +326,8 @@ class MQTTCompatibilityTests(unittest.TestCase):
         mqtt = self.mqtt(True)
         mqtt.discover()
         configs = {call.args[0]: json.loads(call.args[1]) for call in mqtt.client.publish.call_args_list}
-        self.assertEqual(len(configs), 12)
+        for component, key in [('sensor', k) for k in ('mode', 'track', 'category', 'music_count', 'advert_count', 'error')] + [('binary_sensor', 'xschedule'), ('switch', 'enabled'), ('switch', 'auto_shows'), ('number', 'volume'), ('button', 'play_show'), ('button', 'skip')]:
+            self.assertIn(f'homeassistant/{component}/christmas_radio/{key}/config', configs)
         volume = configs['homeassistant/number/christmas_radio/volume/config']
         self.assertEqual(volume['unique_id'], 'christmas_radio_volume')
         self.assertEqual(volume['command_topic'], 'christmas/radio/set/volume')

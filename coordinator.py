@@ -1,0 +1,322 @@
+"""Single playback owner: settings, category priority, fades and show handover."""
+import json
+import logging
+import time
+
+from operational import SCHEMA, Settings, parse_command
+from playout import RequiredSchedule, show_duration
+from rotation import Rotation
+
+LOG = logging.getLogger('radio')
+
+
+class Controller:
+    def __init__(self, cfg, audio, scheduler, clock=time.monotonic, libraries=None,
+                 settings=None, required=None, wall=time.time):
+        self.cfg, self.audio, self.scheduler, self.clock = cfg, audio, scheduler, clock
+        self.settings = settings or Settings(cfg, clock=clock)
+        self.required = required or RequiredSchedule(self.settings, clock=clock, wall=wall)
+        self.rotation = Rotation(cfg, libraries, self.settings)
+        self.kind = self.track = self.fade_started = None
+        self.return_started = None
+        self.resume_fade = False
+        self.pending = False
+        self.manual = set()
+        self.show_hold_until = self.cooldown_until = 0
+        self.busy = self.online = False
+        self.status = {}
+        self.poll_at = self.retry_at = 0
+        self.special_at = clock() + self.values['special_interval_seconds']
+        self.category_retry = {'advert': 0, 'special': 0}
+        self.error = ''
+        self.mode = 'stopped'
+        self.idle_reads = 0
+        self.required_intact = True
+        self._last_level = None
+        if self.enabled:
+            self.required.start()
+
+    @property
+    def values(self): return self.settings.values
+    @property
+    def enabled(self): return self.values['enabled']
+    @enabled.setter
+    def enabled(self, value): self.settings.update({'enabled': value})
+    @property
+    def auto_shows(self): return self.values['auto_shows']
+    @auto_shows.setter
+    def auto_shows(self, value): self.settings.update({'auto_shows': value})
+    @property
+    def volume(self): return self.values['volume']
+
+    def level(self):
+        return round(self.volume * self.values.get((self.kind or 'music') + '_volume', 100) / 100)
+
+    def apply_volume(self):
+        level = self.level()
+        now = self.clock()
+        if self.fade_started is not None:
+            duration = self.values['fade_seconds']
+            level = round(level * max(0, 1 - (now - self.fade_started) / duration)) if duration else 0
+        elif self.return_started is not None:
+            duration = self.values['return_fade_seconds']
+            fraction = min(1, (now - self.return_started) / duration) if duration else 1
+            level = round(level * fraction)
+            if fraction >= 1:
+                self.return_started = None
+        if self.kind == 'required' and level <= 0:
+            self.required_intact = False
+        self.audio.volume = self.level()
+        if level != self._last_level:
+            self.audio.set_volume(level)
+            self._last_level = level
+
+    def stop_audio(self, result='interrupted'):
+        if self.track is not None:
+            if self.kind == 'required':
+                if result == 'complete' and self.required_intact:
+                    self.required.completed()
+                    self.manual.discard('required')
+                else:
+                    self.required.fail('Required playout ' + (result if result != 'complete' else 'muted or incomplete'))
+            if self.kind == 'special':
+                self.special_at = self.clock() + self.values['special_interval_seconds']
+            self.audio.stop()
+        self.kind = self.track = self.fade_started = self.return_started = None
+
+    def apply_settings(self, changes):
+        old = dict(self.values)
+        self.settings.update(changes)
+        if self.enabled and (not old['enabled'] or (not old['required_enabled'] and self.values['required_enabled'])):
+            self.required.start()
+        if not self.enabled:
+            self.pending = False
+            self.manual.clear()
+            self.stop_audio()
+        if old['special_interval_seconds'] != self.values['special_interval_seconds'] or old['special_enabled'] != self.values['special_enabled']:
+            self.special_at = self.clock() + self.values['special_interval_seconds']
+        for kind in ('special', 'required', 'advert'):
+            if not self.values[kind + '_enabled']:
+                self.manual.discard(kind)
+        self.apply_volume()
+        self.retry_at = 0
+
+    def command(self, cmd, value=None):
+        try:
+            if cmd in ('start', 'stop'):
+                self.apply_settings({'enabled': cmd == 'start'})
+            elif cmd == 'skip':
+                if self.track: self.stop_audio('skipped')
+            elif cmd == 'settings':
+                profile = json.loads(value) if isinstance(value, str) else value
+                self.apply_settings(profile)
+            elif cmd == 'reset_settings':
+                defaults = dict(self.settings.defaults)
+                self.apply_settings(defaults)
+                self.settings.reset()
+            elif cmd in SCHEMA:
+                parsed = parse_command(cmd, value) if isinstance(value, str) else value
+                self.apply_settings({cmd: parsed})
+            elif cmd in ('play_required', 'play_special', 'play_advert'):
+                kind = cmd.removeprefix('play_')
+                if self.enabled and self.values[kind + '_enabled'] and self.kind != kind:
+                    self.manual.add(kind)
+                    self.retry_at = 0
+            elif cmd in ('play_show', 'viewer_show'):
+                if self.scheduler is None: return
+                if cmd == 'viewer_show' and not self.auto_shows: return
+                if not self.enabled or self.pending or self.busy or not self.online or self.status.get('status') != 'idle': return
+                if cmd == 'viewer_show' and self.clock() < self.cooldown_until: return
+                self.pending = True
+                LOG.info('Show requested (%s)', cmd)
+        except (ValueError, TypeError, KeyError, RecursionError):
+            self.error = 'Invalid command/settings profile: ' + str(cmd)
+
+    def poll(self, now):
+        if self.scheduler is None or now < self.poll_at: return
+        self.poll_at = now + self.cfg['poll_seconds']
+        try:
+            self.status = self.scheduler.status()
+            self.online = True
+            self.idle_reads = self.idle_reads + 1 if self.status['status'] == 'idle' else 0
+            if self.status['status'] != 'idle':
+                if not self.busy: LOG.info('xSchedule playing: %s', self.status.get('step'))
+                self.busy = True
+                self.show_hold_until = 0
+                self.pending = False
+            elif self.busy and now >= self.show_hold_until and self.idle_reads >= 2:
+                self.busy = False
+                self.resume_fade = True
+                self.required.retry_at = 0  # first safe opportunity after a show
+                self.cooldown_until = now + self.values['show_cooldown_seconds']
+                LOG.info('xSchedule idle; radio can resume')
+        except Exception as exc:
+            if self.online or not self.error: LOG.warning('xSchedule status unavailable: %s', exc)
+            self.online = False
+            self.idle_reads = 0
+            self.error = str(exc)
+
+    def start_show(self, now):
+        try:
+            step = self.scheduler.select()
+        except Exception as exc:
+            self.pending = False
+            self.error = str(exc)
+            LOG.warning('Unable to select show: %s', exc)
+            return
+        duration = show_duration(step, self.values['unknown_show_seconds'])
+        if self.values['required_enabled'] and duration + self.required.reserve() >= self.values['required_max_seconds']:
+            self.pending = False
+            self.error = 'Show duration budget exceeds required interval; show deferred'
+            return
+        if self.required.due() or not self.required.fits(duration):
+            self.manual.add('required')
+            return
+        self.pending = False
+        # Timeout is ambiguous: hold radio until status proves idle twice.
+        self.busy = True
+        self.idle_reads = 0
+        self.show_hold_until = now + 8
+        try:
+            self.scheduler.start(step)
+            self.error = ''
+            LOG.info('Requested sequence: %s', step['name'])
+        except Exception as exc:
+            self.error = str(exc)
+            LOG.warning('Show command uncertain or failed: %s', exc)
+        self.show_hold_until = self.clock() + 8
+        self.poll_at = 0
+
+    def fade_out(self, now):
+        if self.fade_started is None:
+            self.fade_started = now
+        self.apply_volume()
+        self.mode = 'fading'
+        if now - self.fade_started < self.values['fade_seconds']:
+            return False
+        self.stop_audio()
+        return True
+
+    def begin(self, kind, path):
+        self.kind, self.track = kind, path
+        self._last_level = None
+        self.required_intact = True
+        # Never fade audible speech. A return envelope is for music only.
+        if self.resume_fade and kind == 'music' and self.values['return_fade_seconds']:
+            self.return_started = self.clock()
+        self.audio.volume = 0 if self.return_started is not None else self.level()
+        self.audio.play(path)
+        self.resume_fade = False
+        self.apply_volume()
+        self.mode = kind
+        self.error = ''
+        LOG.info('Playing %s: %s', kind, path.name)
+
+    def play_category(self, kind):
+        if kind == 'required' and round(self.volume * self.values['required_volume'] / 100) <= 0:
+            self.required.fail('Required playout is muted; waiting for a positive volume')
+            return False
+        path = self.rotation.choose(kind)
+        if path is None:
+            if kind == 'required': self.required.fail('Required library unavailable or empty')
+            else: self.category_retry[kind] = self.clock() + 30
+            return False
+        try:
+            self.begin(kind, path)
+        except Exception as exc:
+            self.error = str(exc)
+            self.stop_audio('failed')
+            if kind != 'required': self.category_retry[kind] = self.clock() + 30
+            return False
+        if kind != 'required': self.manual.discard(kind)
+        return True
+
+    def tick(self):
+        now = self.clock()
+        self.required.flush()
+        self.poll(now)
+        if self.scheduler is not None and (self.busy or not self.online):
+            self.stop_audio()
+            self.pending = False
+            self.mode = 'show' if self.online and self.status.get('status') != 'idle' else 'waiting_for_xschedule'
+            return
+        if not self.enabled:
+            self.stop_audio()
+            self.mode = 'stopped'
+            return
+        if self.track is not None:
+            self.apply_volume()
+            self.audio.sync_volume()
+            audible = self.audio.audible() if hasattr(self.audio, 'audible') else True
+            if self.kind == 'required' and not audible:
+                self.required_intact = False
+            outcome = self.audio.outcome() if hasattr(self.audio, 'outcome') else ('complete' if self.audio.finished() else None)
+            if outcome is not None:
+                self.stop_audio(outcome)
+                self.retry_at = now + .2
+        lead = self.values['fade_seconds'] if self.kind == 'music' else 0
+        required_wanted = self.values['required_enabled'] and (self.required.due() or 'required' in self.manual or not self.required.fits(lead))
+        can_required = required_wanted and now >= self.required.retry_at
+        if self.track is not None:
+            pos, length = self.audio.position()
+            remaining = max(0, length - pos) / 1000 if length > 0 else None
+            if self.kind == 'music' and can_required and ('required' in self.manual or self.required.interrupt_music(remaining)):
+                if not self.fade_out(now): return
+            elif self.pending and not required_wanted:
+                if self.kind in ('required', 'special') or (self.kind == 'advert' and self.values['finish_advert']):
+                    self.mode = 'show_queued'
+                    return
+                if not self.fade_out(now): return
+            else:
+                self.mode = self.kind
+                return
+        if can_required and self.play_category('required'):
+            return
+        # Keep a show request queued while required audio is due/unavailable.
+        if self.pending and not required_wanted:
+            self.start_show(now)
+            self.mode = 'waiting_for_xschedule' if self.busy else 'radio_idle'
+            return
+        if now < self.retry_at:
+            self.mode = 'radio_idle'
+            return
+        for kind in ('advert', 'special'):
+            periodic = kind == 'special' and self.values['special_periodic'] and now >= self.special_at
+            if self.values[kind + '_enabled'] and (kind in self.manual or periodic) and now >= self.category_retry[kind]:
+                if self.play_category(kind): return
+        try:
+            selection = self.rotation.next()
+            if selection is None:
+                self.error = 'No playable files in enabled rotation categories'
+                self.retry_at = now + 5
+                self.mode = 'radio_idle'
+                return
+            self.begin(*selection)
+        except Exception as exc:
+            self.error = str(exc)
+            LOG.warning('Audio selection/playback failed: %s', exc)
+            self.stop_audio('failed')
+            self.retry_at = now + 2
+            self.mode = 'radio_idle'
+
+    def snapshot(self):
+        pos, length = self.audio.position() if self.track else (0, 0)
+        counts = ({kind: len(files) for kind, files in self.rotation.libraries.snapshot().items()}
+                  if self.rotation.libraries else self.rotation.counts)
+        state = {k: ('ON' if v else 'OFF') if type(v) is bool else v for k, v in self.values.items()}
+        state.update({'mode': self.mode, 'track': self.status.get('step', '') if self.mode == 'show' else (self.track.name if self.track else ''),
+                      'category': self.kind or ('show' if self.mode == 'show' else ''),
+                      'position_ms': self.status.get('positionms', 0) if self.mode == 'show' else pos,
+                      'duration_ms': self.status.get('lengthms', 0) if self.mode == 'show' else length,
+                      'xschedule': 'ON' if self.online else 'OFF', 'xschedule_enabled': self.scheduler is not None,
+                      **{k + '_count': count for k, count in counts.items()},
+                      'library_diagnostics': list(self.rotation.libraries.diagnostics) if self.rotation.libraries else [],
+                      'settings_error': self.settings.error, 'error': self.error,
+                      'pending_show': self.pending, 'pending_categories': sorted(self.manual)})
+        state.update(self.required.snapshot())
+        return state
+
+    def close(self):
+        self.stop_audio('interrupted')
+        self.settings.flush(force=True)
+        self.required.flush(force=True)

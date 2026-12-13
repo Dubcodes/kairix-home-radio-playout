@@ -55,6 +55,8 @@ def validate(values):
             raise ValueError(category + ' minimum exceeds maximum; use an atomic settings profile')
     if values['required_target_seconds'] > values['required_max_seconds']:
         raise ValueError('Required target interval exceeds maximum interval')
+    if values['required_reserve_seconds'] + values['required_margin_seconds'] + values['fade_seconds'] >= values['required_max_seconds']:
+        raise ValueError('Required reserve, margin and interruption fade must fit inside maximum interval')
 
 
 def defaults_from_config(cfg):
