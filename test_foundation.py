@@ -19,7 +19,8 @@ class TemporaryProject(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        # Windows CI may supply an 8.3 alias; the public APIs return canonical paths.
+        self.root = Path(self.tmp.name).resolve()
         self.path = self.root / 'config.json'
 
     def config(self, raw):

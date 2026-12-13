@@ -14,7 +14,7 @@ class LauncherTests(unittest.TestCase):
     def test_setup_falls_back_when_py_has_no_registered_python(self):
         source = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory(prefix='kairix setup ') as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             for name in ('setup.bat', 'config.example.json'):
                 shutil.copy2(source/name, root/name)
             (root/'py.cmd').write_text('@exit /b 1\n')
@@ -28,7 +28,7 @@ class LauncherTests(unittest.TestCase):
     def test_setup_preserves_config_and_launchers_forward_modes_and_recovery(self):
         source = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory(prefix='kairix launchers ') as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             venv.EnvBuilder(with_pip=False).create(root / '.venv')
             for name in ('setup.bat', 'check.bat', 'simulate.bat', 'start.bat', 'config.example.json'):
                 shutil.copy2(source/name, root/name)
