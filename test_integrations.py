@@ -31,6 +31,8 @@ class MQTTTests(unittest.TestCase):
             self.message(mqtt, key, payload)
         self.message(mqtt, 'volume', b'0', retain=True)
         self.assertTrue(mqtt.commands.empty())
+        self.message(mqtt, 'volume', b'40.0')
+        self.assertEqual(mqtt.commands.get_nowait()[:2], ('volume', 40))
         self.message(mqtt, 'settings', b'{"music_min":5,"music_max":8}')
         cmd, profile, received = mqtt.commands.get_nowait()
         controller = Controller({}, FakeAudio(), None, Clock())

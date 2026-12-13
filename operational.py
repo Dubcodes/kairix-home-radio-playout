@@ -181,6 +181,12 @@ def parse_command(key, payload):
             raise ValueError('Expected ON or OFF')
         return payload == 'ON'
     try:
-        return int(payload) if type(spec[0]) is int else float(payload)
+        value = float(payload)
+        if type(spec[0]) is int:
+            # MQTT number publishers may serialize integral values as "40.0".
+            if not math.isfinite(value) or not value.is_integer():
+                raise ValueError('Expected an integral number')
+            return int(value)
+        return value
     except (ValueError, TypeError):
         raise ValueError('Invalid numeric setting: ' + key) from None
