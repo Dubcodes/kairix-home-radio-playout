@@ -1,64 +1,132 @@
-# Kairix Home Radio Playout — v0.1.2 baseline
+# Kairix Home Radio Playout
 
-Small Windows radio controller for VLC, xSchedule and Home Assistant. This is the working Christmas Radio v0.1.2 engine, repackaged for continued development under the Kairix Home Radio Playout name. No GUI or separate server required. The radio and show use the same Windows audio output; the controller never changes system-wide volume.
+Small folder-based radio playout for Windows using LibVLC. Install, add audio,
+start playback and leave it running. Home Assistant/MQTT and xSchedule are optional.
+Radio volume affects this application's LibVLC player only, never Windows master
+volume or xSchedule volume. No audio, VLC binaries or FFmpeg binaries are bundled.
 
-## 1. Install and configure
+**Development status:** `main` and tag `v0.1.2` preserve the working Christmas Radio
+baseline. `develop/v0.2.0` contains the first tested configuration/library milestone;
+it is not a finished v0.2.0 release. Keep the production installation separate.
 
-1. Install 64-bit Python 3.11 or 3.12 (https://www.python.org/downloads/windows/) and 64-bit VLC 3.x (https://www.videolan.org/vlc/). The Python VLC package needs the actual VLC desktop installation, even though its GUI is not used.
-2. Extract this ZIP into a permanent folder. Double-click `setup.bat` to create a local virtual environment and install Python dependencies. Do not run the program from inside the ZIP.
-3. Copy `config.example.json` to `config.json` if it does not already exist. Open `config.json` in Notepad. Set `music_folder` and `advert_folder` to your existing folders. Forward slashes in Windows paths are easiest (e.g. `F:/Christmas/Music`). Subfolders are included. Keep your show audio out of these two folders if it should not play on radio.
-4. Set `xschedule.playlist` to the exact name of the existing show playlist. Each sequence must have its own playlist step. Do not set the show playlist to run automatically or loop; this controller starts one step on demand. Keep xSchedule running with its web API enabled. Default URL is `http://127.0.0.1:80`; change the port if needed. This version supports an unauthenticated local API only. Do not expose this API publicly or disable a password on an untrusted network.
-5. Make sure xSchedule and VLC use the same desired Windows playback device (FM transmitter). The radio uses the default Windows audio device unless an optional LibVLC `audio_device_id` is configured. Leave the device ID blank for the first test. Check audio levels with the transmitter before enabling public playback.
+## Quick start (development candidate)
 
-## 2. Test in this order
+1. Install 64-bit Python and VLC 3.x. Python 3.12.2 is verified locally for offline
+   tests; CI covers other versions. Native playback still needs operator testing.
+2. Extract into a writable permanent directory and run `setup.bat`. It installs
+   pinned Python dependencies and copies `config.example.json` to `config.json`
+   only when the private config is missing.
+3. Run `start.bat`. The folders `Music`, `Advertisements`, `Specials` and
+   `Required Playouts` are created next to `config.json`. Add your audio to Music
+   and optionally Advertisements. Type `start` and Enter to enable playback.
+   Set `auto_start: true` to start automatically on future ordinary launches.
+4. Type `stop` to stop radio or `quit` to exit. New files are picked up by the
+   background scan, normally within 30 seconds plus scan time.
 
-- Run `simulate.bat`: this plays actual radio audio but uses a simulated ten-second show, without MQTT or real light output. Type `start` and Enter. Try `play_show` during a song and during an advert. Check the fade, the advert completing and radio resuming. Type `quit` to close. The simulated show is silent. Stop any real xSchedule playback before this test so it cannot overlap.
-- Run `check.bat`: read-only folder counts, xSchedule status, playlist names and eligible show steps. If it fails, verify the port, password and playlist name. You can also visit `http://127.0.0.1/xScheduleQuery?Query=GetPlayingStatus` in a browser on the player PC. If the show steps are empty, correct the playlist name or its contents.
-- Run `start.bat`: real xSchedule, real audio. Type `start` (the safe default is stopped). While music is playing, type `play_show`. Confirm the radio fades, the light show plays exactly once, and a fresh radio track begins. Repeat during an advert. The script doesn't toggle xSchedule light output for you. Check output-to-lights manually.
-- If anything fails, send `radio.log` and the output of `check.bat` (remove private values). Logs rotate at 2 MB with three backups.
+Fresh defaults disable xSchedule and MQTT. An existing v0.1.x configuration keeps
+its original integration behavior. Read [migration instructions](docs/MIGRATION.md)
+before using an existing configuration. Never commit `config.json` or its backups.
 
-Console commands (type then press Enter):
+## Audio libraries and rotation
 
-| Command | Action |
+Canonical paths are arrays: `music_folders`, `advert_folders`, `special_folders`,
+`required_folders`. Relative paths resolve against the config file's directory,
+irrespective of the shell's working directory. Absolute, Unicode and comma-containing
+paths are supported. Commas are never treated as separators. `[]` means no folders.
+Blank paths are rejected. Environment variables and `~` are expanded at runtime.
+
+```json
+{
+  "music_folders": ["Music", "D:/Radio/More Music"],
+  "advert_folders": ["Advertisements"],
+  "music_per_cycle": [2, 4],
+  "advert_per_cycle": [1, 1]
+}
+```
+
+Counts are `[minimum, maximum]`, integers from 0 to 100. `[0, 0]` disables a
+category; both disabled causes an idle state with a five-second retry. `[0, n]`
+can randomly skip a block. Music and adverts shuffle without immediate repeats
+when alternatives exist. Missing/empty categories are skipped. Ratios currently
+come from config on startup; live ratio controls are a subsequent milestone.
+
+Specials and required playouts have **independent indexes only in this slice**.
+They are never mixed into normal rotation. Their manual/scheduled playback,
+deadline handling and completion tracking are still pending.
+
+Supported extensions: MP3, WAV, FLAC, OGG, M4A, AAC, WMA and OPUS. Scans recurse
+by default; set `recursive_scan: false` for immediate files only. Canonical paths
+deduplicate overlapping roots, symlinks and Windows case aliases. Hard links are
+not identified as the same path.
+
+One daemon worker updates RAM snapshots. Each category has a default budget of
+10,000 visited filesystem entries (including directories/non-audio files) and
+five seconds per scan. Incomplete scans retain previously known files within the
+entry cap; complete scans remove vanished files. The `status` JSON includes
+library diagnostics. Adjust `library_max_entries`, `library_scan_seconds` and
+`library_refresh_seconds` for larger libraries. Partial scans do not guarantee
+coverage beyond the scan budget. OS filesystem calls cannot be forcibly interrupted:
+a stuck drive can stall this one worker and later categories' refreshes, while
+playback continues with cached entries. A cold start has no cache to fall back on.
+
+## Optional integrations
+
+To enable xSchedule, set `xschedule.enabled: true`, its local URL and the exact
+playlist name. The existing API supports an unauthenticated trusted local endpoint.
+It selects fresh playlist/step IDs, finishes an advert or fades music, and waits
+for actual show completion. Two idle readings and the ambiguous-command hold are
+preserved. An enabled but unreachable scheduler silences radio to prevent overlap.
+Disabled xSchedule makes no API calls and publishes no show controls.
+
+To enable MQTT, set `mqtt.enabled: true`, host and private credentials. MQTT failure
+does not prevent local playback. Legacy device IDs and default topics remain:
+
+| Topic | Payload |
 |---|---|
-| start | Enable radio/show requests |
-| stop | Stop radio and cancel pending requests; allow any running xSchedule show to finish |
-| skip | Skip current radio file |
-| play_show | Request one random show, bypassing automatic cooldown |
-| viewer_show | Request a show subject to automatic enable and cooldown |
-| volume 70 | Set VLC radio volume to 70% (not system or xSchedule volume) |
-| auto_shows OFF / ON | Disable/enable viewer-triggered shows |
-| status | Print current state |
-| quit | Exit controller; does not stop xSchedule |
+| `christmas/radio/command` | `start`, `stop`, `skip`, `play_show`, `viewer_show` |
+| `christmas/radio/set/enabled` | `ON` / `OFF` |
+| `christmas/radio/set/auto_shows` | `ON` / `OFF` |
+| `christmas/radio/set/volume` | `0`–`100` |
+| `christmas/radio/state` | retained JSON state |
+| `christmas/radio/availability` | `online` / `offline` |
 
-## 3. Connect Home Assistant (only after local tests)
+Publish commands without retain. Old retained commands and stale transient
+commands are rejected. When xSchedule is disabled, only its three owned discovery
+entries are cleared; radio controls remain. See [HA examples](examples/home-assistant/README.md).
+Use `viewer_show` for occupancy automation, never start xSchedule directly.
 
-Edit `config.json`, set `mqtt.enabled` to `true`, and supply your existing Mosquitto broker's LAN IP, port, username and password. Keep this file private; the password is plain text. `tls: true` enables standard certificate verification (the broker must present a trusted certificate). Use broker authentication and LAN restrictions. Restart the controller. Home Assistant's MQTT integration must already be connected to the same broker with discovery enabled. A device called Christmas Radio should appear under Settings > Devices & services > MQTT. No HASS.Agent required.
+Console: `start`, `stop`, `skip`, `play_show`, `viewer_show`, `volume 70`,
+`auto_shows ON`, `auto_shows OFF`, `status`, `quit`. Show requests are ignored when
+xSchedule is disabled. Stop/quit does not abort an active xSchedule show.
 
-The device exposes playback mode, current file, track category, library counts, last error, xSchedule connection, Radio and Automatic shows switches, radio volume slider, Play random show and Skip buttons. It does not implement a native media_player entity yet. The retained state JSON also exposes position/duration in milliseconds. Settings changed via MQTT persist in `radio-recovery.json` for watchdog recovery only; an ordinary startup uses config.json defaults.
+## Tests and diagnostics
 
-`viewer_automation.yaml` is a ready-to-paste automation with a placeholder `binary_sensor.example_viewer_occupancy` sensor. Verify that it reflects the actual viewer area and not through traffic. It requests one show when occupancy becomes ON for five seconds. It does not retrigger continuously while occupancy remains ON. Adjust this later if needed. The default cooldown is 120 seconds following a show, for viewer requests only. Manual requests bypass cooldown but still require the radio enabled, no active show, and a reachable idle xSchedule. Start and stop the radio through Home Assistant automations at your preferred operating hours. Stop does not abort a show already underway. Disable old automations that directly start xSchedule, so all handovers go through this coordinator.
+```text
+python -m unittest discover -v
+python -m compileall -q radio.py configuration.py library.py test_radio.py test_foundation.py test_launchers.py
+python radio.py --config config.example.json --check
+```
 
-MQTT default command topic: `christmas/radio/command`; payloads: `start`, `stop`, `skip`, `play_show`, `viewer_show` (not retained). Settings: `christmas/radio/set/enabled` (ON/OFF), `.../set/auto_shows` (ON/OFF), `.../set/volume` (0–100). State: `christmas/radio/state`; availability: `christmas/radio/availability`.
+Unit tests need only Python's standard library. They use temporary files, fake
+audio/schedulers/brokers and no production services. `--check` is read-only and
+does not load VLC/MQTT; it contacts xSchedule only if explicitly enabled (including
+legacy configs which imply enabled). For a safe offline check use the example.
 
-## 4. Automatic operation
+`simulate.bat` plays **real audio** with a silent ten-second simulated show and no
+MQTT/xSchedule network access. This is an operator test, not an automated test.
+Stop other show playback and disconnect transmission hardware before listening.
+Simulation does not migrate config or write recovery settings and uses separate
+log names. Use `--config` pointing to a separate test directory for complete isolation.
 
-Use Windows Task Scheduler after successful tests. Create a task with an At log on trigger for your Windows user. Select Run only when user is logged on (audio session). Program: full path to `start.bat` (or use cmd.exe with /c and the quoted launcher path). The launcher handles exit code 75 and starts the controller again in recovery mode. Start in: extracted project folder. Enable restart on failure and choose Do not start a new instance if already running. Keep `auto_start: false` if HA will start the radio, or set it true to play on launch. HA schedules must account for controller availability; after a restart with auto_start false, the radio needs another start command. Do not run multiple copies concurrently.
+Logs live beside config. Radio logs currently rotate at 2 MB with three backups;
+watchdog logs remain unbounded until the reliability milestone. Exit 75 restarts
+through `start.bat` after five seconds and restores `radio-recovery.json` settings.
+Ordinary startup still uses config defaults. General persistent operational
+settings, bounded watchdog restart behavior, command queues, reduced MQTT writes,
+LUFS analysis, silence trimming, history, required scheduling and `Settings.html`
+are pending. No loudness/true-peak or legal compliance claims are made.
 
-## Behavior and limitations
-
-- Folders are rescanned at each track selection, with a shuffle pool per category and no immediate repeat when alternatives exist. Removed files drop out and new files enter automatically. File extensions: MP3, WAV, FLAC, OGG, M4A, AAC, WMA, OPUS. Invalid/failed playback is skipped. An empty category is skipped. No audio is included.
-- One or two random music tracks alternate with one or two random adverts. A show request fades music (default 1.5 seconds), or waits for the currently playing advert to end. Only one show can be pending. The interrupted music counts as one rotation track; playback resumes with a new selection, not the old song position. No crossfade with the show.
-- Show choices are read fresh from the named xSchedule playlist; the controller avoids the previous choice if possible. It doesn't automatically import new FSEQ files into xSchedule; add those as playlist steps there. Step IDs are fetched each time. Special first/last/every-step items are excluded.
-- Actual status polling, not a song-duration timer, controls radio resumption. Two idle readings are required after an active show. On an ambiguous start request, it waits at least eight seconds and confirms idle before resuming. If xSchedule is unreachable, radio stays silent until status returns, deliberately prioritizing no audio overlap over continuous radio. A manual show started directly in xSchedule may overlap briefly until the next poll; use the radio controller for normal handovers.
-- This is a first local prototype, not a Windows installer. Unit tests use fake audio and scheduler; real LibVLC, actual xSchedule, MQTT discovery and hardware output were not exercised in this packaging environment. Earlier Windows testing by the original operator confirmed live radio/show handover and MQTT discovery; v0.1.2 was subsequently reported to be working well. No automatic device selection, password login, loudness normalization, general persistent UI settings or automatic recovery of a missed HA operating-hours command yet. v0.1.2 adds QuickEdit protection, stalled-track recovery after 20 seconds, a 60-second main-loop watchdog, stale transient MQTT command rejection and recovery of enabled/auto-show/volume settings after an exit-75 restart via start.bat. The watchdog log is not yet bounded.
-
-## Source and tests
-
-`radio.py` contains the controller, folder rotation, API client, audio adapter and MQTT discovery. Run `.venv\Scripts\python.exe -m unittest -v test_radio` to repeat the ten mocked tests. `--check` needs no VLC or MQTT dependency; `--simulate` needs VLC but makes no xSchedule or MQTT requests.
-
-API reference: https://github.com/xLightsSequencer/xSchedule/blob/main/xSchedule/ScheduleManager.cpp (GetPlayingStatus, GetPlayListSteps, Play specified playlist step once only, DecodeStep / DecodePlayList).
-
-## Development handover
-
-Read `docs/CODEX_HANDOVER.md` before editing the engine. v0.2.0 is a planned milestone, not implemented in this package. The existing runtime still requires a reachable xSchedule instance outside simulation mode. `examples/home-assistant/` contains adaptable examples; the card uses illustrative xSchedule entity IDs that must be replaced. If included in the local seed archive, `local-only/` contains the original installation-specific dashboard files and is intentionally ignored by Git. Do not publish local configuration, recovery files, logs, audio or private Home Assistant details.
+Read the authoritative [handover](docs/CODEX_HANDOVER.md),
+[development record](docs/DEVELOPMENT.md) and [changelog](CHANGELOG.md).
+Linux/Pi native playback is not yet supported or verified. Original-code license
+and copyright holder await confirmation; see [dependency notes](DEPENDENCIES.md).

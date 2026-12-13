@@ -43,3 +43,37 @@ Each slice needs passing offline tests and focused commits. Do not describe the
 development branch as a finished v0.2.0 release. Python 3.11/3.14 and real LibVLC
 remain unverified locally. License and copyright holder require operator input;
 no license grant is applied yet.
+
+## Completed foundation milestone
+
+Configuration and folder scanning are now small standard-library modules. The
+production entry point supplies an asynchronous LibraryIndex; direct Rotation and
+Controller callers retain synchronous scanning for compatibility and deterministic
+unit tests. Four categories are indexed independently; only music/adverts play in
+this slice. No deadlines, analysis or ordinary-start settings persistence are claimed.
+
+Validation on Windows / Python 3.12.2:
+
+- Original `python -m unittest -v test_radio`: 10 passed before changes.
+- `python -m unittest discover -v`: 33 tests, 32 passed, 1 symlink privilege skip.
+- `python -m compileall -q radio.py configuration.py library.py test_radio.py test_foundation.py test_launchers.py`: passed.
+- `python radio.py --config config.example.json --check`: passed, no network/audio;
+  reports absent default directories without creating them.
+- Public example JSON validated against normalization; all four YAML files parsed
+  with the host's existing PyYAML (not a runtime or test dependency).
+- Isolated Windows batch tests cover existing config preservation, Python fallback,
+  check/simulation argument forwarding and exit-75 recovery. They use a stub engine
+  and local fake pip module, never native audio or package downloads.
+
+The original test_radio.py and start.bat remain unchanged from v0.1.2. No live
+native audio, lights, transmitter, production broker or scheduler were exercised.
+The source seed's ignored config.json remains untouched.
+
+Outstanding next slice: debounced persistent operational settings and live MQTT
+ratio profiles; then explicit playback outcomes and deadline scheduling. The
+handover's remaining analysis, bounded storage/watchdog and offline editor work
+is still pending. A blocking OS directory call can stop the sole scan worker and
+later categories' refreshes; cached playback remains responsive, but cold-start
+network-only libraries cannot be guaranteed. Scan caps can omit later entries in
+large directories; diagnostics report incomplete scans. Native playback needs
+operator validation in an isolated installation as described in MIGRATION.md.

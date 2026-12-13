@@ -1,0 +1,31 @@
+name: Offline tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python: '3.11'
+          - os: windows-latest
+            python: '3.12'
+          - os: windows-latest
+            python: '3.14'
+          - os: ubuntu-latest
+            python: '3.12'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Dependency-free unit and isolated launcher tests
+        run: python -m unittest discover -v
+      - name: Compile sources
+        run: python -m compileall -q radio.py configuration.py library.py test_radio.py test_foundation.py test_launchers.py
+      - name: Check standalone example without network or audio
+        run: python radio.py --config config.example.json --check
