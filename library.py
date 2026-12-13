@@ -1,7 +1,10 @@
-"""Bounded folder indexes. Only one daemon worker can touch slow filesystem IO."""
+"""Bounded RAM indexes with one supervisor and at most one disposable scan process."""
 from dataclasses import dataclass
 import os
+import json
 from pathlib import Path
+import subprocess
+import sys
 import threading
 import time
 
@@ -88,8 +91,10 @@ def scan(folder):
 
 
 class LibraryIndex:
-    def __init__(self, config):
+    def __init__(self, config, *, isolated=False):
         self.config = config
+        self.isolated = isolated
+        self._process = None
         self._lock = threading.Lock()
         self._files = {kind: () for kind in FOLDERS}
         self._diagnostics = ()
@@ -112,10 +117,7 @@ class LibraryIndex:
         for kind in FOLDERS:
             if self._stop.is_set():
                 return
-            result = scan_folders(roots(self.config, kind),
-                                  recursive=self.config.get('recursive_scan', True),
-                                  max_entries=self.config.get('library_max_entries', 10000),
-                                  seconds=self.config.get('library_scan_seconds', 5))
+            result = self._scan(kind)
             with self._lock:
                 files = result.files
                 if not result.complete:
@@ -126,16 +128,87 @@ class LibraryIndex:
         with self._lock:
             self._diagnostics = tuple(diagnostics)
 
+    def _scan(self, kind):
+        options = dict(folders=[str(p) for p in roots(self.config, kind)],
+                       recursive=self.config.get('recursive_scan', True),
+                       max_entries=self.config.get('library_max_entries', 10000),
+                       seconds=self.config.get('library_scan_seconds', 5))
+        if not self.isolated:
+            return scan_folders(**options)
+        # Never replace a child whose termination is unconfirmed. This bounds both
+        # process count and resource use even under abnormal OS termination errors.
+        if self._process is not None:
+            if self._process.poll() is None:
+                return ScanResult((), False, ('Previous scan process could not be terminated; retaining index',))
+            self._dispose()
+        flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+        self._process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), '--scan'],
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         text=True, encoding='utf-8', creationflags=flags)
+        try:
+            deadline = time.monotonic() + options['seconds'] + 2
+            request = json.dumps(options)
+            while True:
+                try:
+                    output, _ = self._process.communicate(request, timeout=.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    request = None
+                    if self._stop.is_set() or time.monotonic() >= deadline:
+                        raise
+            if self._process.returncode != 0:
+                raise ValueError('Scan child failed')
+            data = json.loads(output)
+            result = ScanResult(tuple(Path(p) for p in data['files']), data['complete'], tuple(data['diagnostics']))
+            self._dispose()
+            return result
+        except subprocess.TimeoutExpired:
+            self._terminate()
+            return ScanResult((), False, ('Scan process timed out; cached index retained; retry next refresh',))
+        except (OSError, ValueError, KeyError, TypeError):
+            self._terminate()
+            return ScanResult((), False, ('Scan process failed; cached index retained',))
+
+    def _dispose(self):
+        process, self._process = self._process, None
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None: stream.close()
+
+    def _terminate(self):
+        try:
+            self._process.kill()
+            self._process.wait(timeout=1)
+        except (OSError, subprocess.TimeoutExpired):
+            return
+        self._dispose()
+
     def _run(self):
-        while not self._stop.is_set():
-            try:
-                self.refresh()
-            except Exception as exc:
-                # A malformed/unavailable filesystem must not kill all refreshes.
-                with self._lock:
-                    self._diagnostics = (f'Library refresh failed: {type(exc).__name__}',)
-            self._stop.wait(self.config.get('library_refresh_seconds', 30))
+        try:
+            while not self._stop.is_set():
+                try:
+                    self.refresh()
+                except Exception as exc:
+                    with self._lock:
+                        self._diagnostics = (f'Library refresh failed: {type(exc).__name__}',)
+                self._stop.wait(self.config.get('library_refresh_seconds', 30))
+        finally:
+            if self._process is not None: self._terminate()
 
     def close(self):
         self._stop.set()
-        self._worker.join(timeout=.2)
+        self._worker.join(timeout=1.5 if self.isolated else .2)
+
+    def cancel(self):
+        """Best-effort watchdog exit cleanup, without taking index/logging locks."""
+        self._stop.set()
+        process = self._process
+        if process is not None:
+            try: process.kill()
+            except OSError: pass
+
+
+if __name__ == '__main__' and sys.argv[1:] == ['--scan']:
+    request = json.load(sys.stdin)
+    result = scan_folders(**request)
+    print(json.dumps({'files': [str(p) for p in result.files],
+                      'complete': result.complete, 'diagnostics': result.diagnostics}))
