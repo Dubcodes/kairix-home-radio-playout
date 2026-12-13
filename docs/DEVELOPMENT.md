@@ -77,3 +77,46 @@ later categories' refreshes; cached playback remains responsive, but cold-start
 network-only libraries cannot be guaranteed. Scan caps can omit later entries in
 large directories; diagnostics report incomplete scans. Native playback needs
 operator validation in an isolated installation as described in MIGRATION.md.
+
+## Milestone 2 — operational settings and scheduling
+
+Starting point: clean `develop/v0.2.0` at e65808b. Before edits, the original
+33-test suite passed on Python 3.12.2 (32 passed, one symlink privilege skip).
+
+Implemented:
+
+- [x] `operational.py` shared schema and validated atomic profiles; `persistence.py`
+  atomic records; five-second settings debounce, flush, fallback and legacy migration.
+- [x] `rotation.py` independent four-category shuffle; boundary-applied rotation.
+- [x] `coordinator.py` single playback owner, category volumes/fades, manual and
+  periodic specials, protected speech and required-before-show priority.
+- [x] `playout.py` injected monotonic/wall clocks, deadline reserve, restart records,
+  error/overdue diagnostics and successful-completion-only immediate persistence.
+- [x] MQTT controls, unchanged legacy IDs, atomic profiles, bounded input and queue,
+  stale/retained rejection, reconnection, health and reduced progress traffic.
+- [x] Single disposable scanner child with bounded termination/recovery. A real
+  sleeping child is killed in tests; failed termination blocks replacement spawning.
+- [x] Operator schema/migration/priority docs and HA profiles; CI compilation list
+  extended to every new module. Stable main/v0.1.2 untouched.
+
+Remaining limitations: no pre-start audio analysis/metadata; unknown or overlong
+spoken clips/external shows can overrun deadlines and remain protected. Duration
+budgets are conservative scheduling inputs, not broadcast guarantees. Extremely
+short required clips without observed audible playback are failures. Forced
+external kills/abnormal OS child termination need operator investigation. Existing
+watchdog report retention and restart backoff are still future work. Settings-file
+manual edits require stopping the application. License/copyright remain pending.
+
+Next milestone interfaces: `Audio.outcome()` returns complete/failed/active;
+`RequiredSchedule.fits()` accepts duration budgets; `operational.SCHEMA` owns live
+field metadata; LibraryIndex exposes immutable path snapshots; all playback changes
+remain on the coordinator thread. FFmpeg metadata/cache, content-aware transitions,
+bounded history and Settings.html can extend these without a live web service.
+
+Milestone 2 local validation: 72 unittest cases (71 passed, one Windows symlink
+privilege skip), including the original ten playback regressions and the isolated
+Windows launcher tests. All runtime modules compiled; example config validated
+against the schema and all five YAML examples/workflows parsed. All tests used
+temporary files and fake audio/schedulers/brokers; scanner subprocess tests used
+synthetic empty media files and a deliberately sleeping child. No production
+broker, light display, transmitter or native playback was used.

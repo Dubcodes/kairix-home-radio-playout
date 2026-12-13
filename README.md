@@ -6,7 +6,7 @@ Radio volume affects this application's LibVLC player only, never Windows master
 volume or xSchedule volume. No audio, VLC binaries or FFmpeg binaries are bundled.
 
 **Development status:** `main` and tag `v0.1.2` preserve the working Christmas Radio
-baseline. `develop/v0.2.0` contains the first tested configuration/library milestone;
+baseline. `develop/v0.2.0` contains the tested configuration/library and operational scheduling milestones;
 it is not a finished v0.2.0 release. Keep the production installation separate.
 
 ## Quick start (development candidate)
@@ -48,27 +48,25 @@ Counts are `[minimum, maximum]`, integers from 0 to 100. `[0, 0]` disables a
 category; both disabled causes an idle state with a five-second retry. `[0, n]`
 can randomly skip a block. Music and adverts shuffle without immediate repeats
 when alternatives exist. Missing/empty categories are skipped. Ratios currently
-come from config on startup; live ratio controls are a subsequent milestone.
+use installation defaults plus persistent live overrides; see [operational settings](docs/OPERATIONAL_SETTINGS.md).
 
-Specials and required playouts have **independent indexes only in this slice**.
-They are never mixed into normal rotation. Their manual/scheduled playback,
-deadline handling and completion tracking are still pending.
+Specials now support manual requests and periodic insertion. Required playouts
+have a separate deadline schedule, manual/startup playback, completion records and
+UTC due/overdue diagnostics. Both are disabled by default. Spoken clips and active
+shows are protected; see [priority rules and limitations](docs/OPERATIONAL_SETTINGS.md).
 
 Supported extensions: MP3, WAV, FLAC, OGG, M4A, AAC, WMA and OPUS. Scans recurse
 by default; set `recursive_scan: false` for immediate files only. Canonical paths
 deduplicate overlapping roots, symlinks and Windows case aliases. Hard links are
 not identified as the same path.
 
-One daemon worker updates RAM snapshots. Each category has a default budget of
-10,000 visited filesystem entries (including directories/non-audio files) and
-five seconds per scan. Incomplete scans retain previously known files within the
-entry cap; complete scans remove vanished files. The `status` JSON includes
-library diagnostics. Adjust `library_max_entries`, `library_scan_seconds` and
-`library_refresh_seconds` for larger libraries. Partial scans do not guarantee
-coverage beyond the scan budget. OS filesystem calls cannot be forcibly interrupted:
-a stuck drive can stall this one worker and later categories' refreshes, while
-playback continues with cached entries. A cold start has no cache to fall back on.
-
+One supervisor updates RAM snapshots using at most one disposable scan process.
+Each category has a default budget of 10,000 visited filesystem entries and five
+seconds of work, plus two seconds for child startup/IPC. Timed-out processes are
+terminated and reaped before replacement. Incomplete scans retain cached entries;
+complete scans remove vanished files. Diagnostics report errors and scan limits.
+If termination cannot be confirmed, no replacement is spawned. Large directories
+can exceed the budget; adjust the library settings for your collection.
 ## Optional integrations
 
 To enable xSchedule, set `xschedule.enabled: true`, its local URL and the exact
@@ -96,14 +94,15 @@ entries are cleared; radio controls remain. See [HA examples](examples/home-assi
 Use `viewer_show` for occupancy automation, never start xSchedule directly.
 
 Console: `start`, `stop`, `skip`, `play_show`, `viewer_show`, `volume 70`,
-`auto_shows ON`, `auto_shows OFF`, `status`, `quit`. Show requests are ignored when
+`auto_shows ON`, `auto_shows OFF`, `play_advert`, `play_special`, `play_required`,
+`settings <JSON profile>`, `reset_settings`, `status`, `quit`. Show requests are ignored when
 xSchedule is disabled. Stop/quit does not abort an active xSchedule show.
 
 ## Tests and diagnostics
 
 ```text
 python -m unittest discover -v
-python -m compileall -q radio.py configuration.py library.py test_radio.py test_foundation.py test_launchers.py
+python -m compileall -q radio.py configuration.py operational.py persistence.py coordinator.py rotation.py playout.py library.py
 python radio.py --config config.example.json --check
 ```
 
@@ -120,11 +119,18 @@ log names. Use `--config` pointing to a separate test directory for complete iso
 
 Logs live beside config. Radio logs currently rotate at 2 MB with three backups;
 watchdog logs remain unbounded until the reliability milestone. Exit 75 restarts
-through `start.bat` after five seconds and restores `radio-recovery.json` settings.
-Ordinary startup still uses config defaults. General persistent operational
-settings, bounded watchdog restart behavior, command queues, reduced MQTT writes,
-LUFS analysis, silence trimming, history, required scheduling and `Settings.html`
-are pending. No loudness/true-peak or legal compliance claims are made.
+through `start.bat` after five seconds and restores operational settings.
+Ordinary and watchdog startup now restore validated operational overrides from
+`Data/settings.json`; legacy recovery values migrate once if this file is missing.
+Changes debounce for five seconds and flush on clean exit. Required completion
+records persist immediately in `Data/required.json`. Both stay private. State
+publishes on changes and a 30-second heartbeat; progress is opt-in. See
+[the settings schema, MQTT profiles and deadline policy](docs/OPERATIONAL_SETTINGS.md).
+
+FFmpeg loudness/silence analysis, pre-start track durations, bounded history,
+watchdog retention/backoff and `Settings.html` remain pending. Native playback
+still needs operator validation. Software completion cannot confirm RF broadcast
+or regulatory compliance.
 
 Read the authoritative [handover](docs/CODEX_HANDOVER.md),
 [development record](docs/DEVELOPMENT.md) and [changelog](CHANGELOG.md).

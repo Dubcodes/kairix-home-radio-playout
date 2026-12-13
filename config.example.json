@@ -46,5 +46,25 @@
     "tls": false,
     "topic": "christmas/radio",
     "device_id": "christmas_radio"
+  },
+  "operational_defaults": {
+    "auto_shows": true,
+    "music_enabled": true,
+    "advert_enabled": true,
+    "special_enabled": false,
+    "required_enabled": false,
+    "music_volume": 100,
+    "advert_volume": 100,
+    "special_volume": 100,
+    "required_volume": 100,
+    "return_fade_seconds": 0.0,
+    "special_periodic": false,
+    "special_interval_seconds": 1800.0,
+    "required_on_start": true,
+    "required_target_seconds": 3000.0,
+    "required_max_seconds": 3600.0,
+    "required_reserve_seconds": 60.0,
+    "required_margin_seconds": 30.0,
+    "unknown_show_seconds": 600.0
   }
 }

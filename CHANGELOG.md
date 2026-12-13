@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.2.0-dev — milestone 2 (unreleased)
+- Central typed operational schema, explicit config/default/override precedence,
+  five-second atomic debounced persistence, shutdown flush and corruption fallback.
+- One-time legacy recovery migration; ordinary restarts now restore live preferences.
+- Expanded MQTT discovery with existing unique IDs, radio-only VLC master and
+  category volumes, atomic profiles, validated input, bounded queues/rate limits,
+  reconnect discovery, main-loop health and optional progress publishing.
+- Manual/periodic specials and manual adverts; independent required announcement
+  scheduling with target/deadline, startup option and immediate completion records.
+- Explicit audio outcomes prevent errors/stalls/skips/muted clips from satisfying
+  required deadlines. Required-before-show priority, protected speech/active shows,
+  conservative clock handling and music-only resumption fades.
+- Disposable scan processes recover from blocked filesystem work without spawning
+  replacement workers until termination is confirmed. Watchdog cleanup added.
+- Deterministic settings/scheduling/MQTT tests and real isolated scanner timeout test.
+
+No stable release or license change. FFmpeg analysis, silence processing, bounded
+history/watchdog policy and the offline editor remain future milestones.
+
 ## v0.1.2 — working baseline
 - Added VLC progress monitoring and stalled-track recovery.
 - Added main-loop watchdog, Windows QuickEdit protection and exit-75 recovery launcher.

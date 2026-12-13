@@ -9,5 +9,9 @@ The full installation-specific dashboard is not a public example. The source see
 On the v0.2.0 development branch, xSchedule is optional. This full card requires it
 enabled; for standalone radio use the discovered Radio switch, Radio volume number
 and Skip radio track button in a standard Home Assistant entities card. Show
-controls are removed when the integration is disabled. Extended live settings and
-daytime/showtime ratio automation examples will accompany the settings milestone.
+controls are removed when the integration is disabled. `operational-profiles.yaml`
+contains atomic daytime/showtime ratio profiles. See `docs/OPERATIONAL_SETTINGS.md`
+for scalar controls, persistence, category priority and announcement deadlines.
+The master volume's label now explicitly identifies the radio-only VLC player;
+its unique ID remains unchanged. Consider excluding the loop-health entity and
+optional progress entities from HA recorder history.

@@ -1,0 +1,21 @@
+# Replace triggers/times for your station. MQTT messages must not be retained.
+- alias: Radio daytime profile
+  triggers:
+    - trigger: time
+      at: "09:00:00"
+  actions:
+    - action: mqtt.publish
+      data:
+        topic: christmas/radio/set/settings
+        payload: '{"music_min":4,"music_max":6,"advert_min":1,"advert_max":1,"auto_shows":false}'
+        retain: false
+- alias: Radio showtime profile
+  triggers:
+    - trigger: time
+      at: "19:00:00"
+  actions:
+    - action: mqtt.publish
+      data:
+        topic: christmas/radio/set/settings
+        payload: '{"music_min":1,"music_max":2,"advert_min":1,"advert_max":2,"auto_shows":true}'
+        retain: false

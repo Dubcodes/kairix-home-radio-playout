@@ -22,9 +22,20 @@ Future unsupported schema versions are rejected. Simulation and `--check` do not
 rewrite the configuration. Default category folders are created on playback startup,
 even when your configured libraries use other paths; no audio is moved or modified.
 
-The current slice does not migrate `radio-recovery.json` into `Data/settings.json`.
-Recovery remains limited to enabled/auto-show/volume after `--recover`; ordinary
-startup still uses `config.json`. Do not expect persistent live ratio settings yet.
+Milestone 2 adds `Data/settings.json`: persisted operational overrides now win over
+installation defaults on ordinary startup as well as watchdog recovery. If the
+settings file is absent, valid legacy `radio-recovery.json` values migrate once,
+without changing the original file. Existing enabled state can therefore resume
+radio on ordinary restart. Use `stop` before quitting if it should remain stopped.
+Settings writes debounce for five seconds and flush on clean exit; unchanged
+values do not write. Unknown fields survive, corrupt settings fall back to one
+validated backup or installation defaults. Stop the application before editing
+settings files. See [full precedence and reset semantics](OPERATIONAL_SETTINGS.md).
+
+Required scheduling is opt-in. Its separate completion record is immediately
+persisted as `Data/required.json`. Never copy production settings or completion
+records into an automated simulation: `--simulate` uses memory-only operational
+state. Real audio still plays in simulation and must be isolated by the operator.
 
 For rollback, use a separate copy of tag `v0.1.2` plus the original private config
 or its pre-migration `.bak.1`. Do not feed schema-2 arrays to the legacy engine.
@@ -39,7 +50,9 @@ Backups may contain credentials and must remain private, along with runtime data
 - Only after review, test a non-production MQTT broker and xSchedule instance:
   existing entities, queued advert handover, unreachable/ambiguous status, duplicate
   requests and two-idle resumption. Confirm no system/xSchedule volume changes.
-- Required announcements, normalization, trim and the HTML editor are not included
-  yet. This candidate must not be relied on for deadline-based announcements.
+- Test required announcements with short test intervals, muted/failed clips,
+  restarts and competing shows in isolation. Verify complete speech and overdue
+  reporting. Software completion is not proof of transmitter output or compliance.
+  Normalization, trim and the HTML editor are not included yet.
 
 No production configuration has been changed by this development work.
