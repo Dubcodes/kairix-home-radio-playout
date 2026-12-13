@@ -92,7 +92,7 @@ class Settings:
             self._load(legacy)
 
     def _decode(self, document):
-        if (not isinstance(document, dict) or document.get('schema_version') != 1
+        if (not isinstance(document, dict) or type(document.get('schema_version')) is not int or document.get('schema_version') != 1
                 or not isinstance(document.get('overrides'), dict)):
             raise ValueError('Invalid settings document')
         values = dict(self.defaults)

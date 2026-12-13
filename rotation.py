@@ -65,4 +65,3 @@ class Rotation:
             self.remaining = 0
             self.kind = 'advert' if k == 'music' else 'music'
         return None
-

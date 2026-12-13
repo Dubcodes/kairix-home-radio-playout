@@ -84,7 +84,10 @@ class SettingsTests(unittest.TestCase):
 
     def test_corrupt_no_backup_and_invalid_pair_fall_back_safely(self):
         self.path.parent.mkdir()
-        for raw in ('null', '{}', '{"schema_version":1,"overrides":{"music_min":9}}'):
+        for raw in ('null', '{}', '{"schema_version":1,"overrides":{"music_min":9}}',
+                    '{"schema_version":true,"overrides":{}}',
+                    '{"schema_version":1,"overrides":{},"future":NaN}',
+                    '[' * 1200 + '0' + ']' * 1200):
             self.path.write_text(raw)
             s = Settings({'volume': 55}, self.path)
             self.assertEqual(s.values['volume'], 55)

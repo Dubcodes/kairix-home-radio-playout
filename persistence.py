@@ -10,7 +10,20 @@ def read_json(path):
         text = stream.read(1_048_577)
     if len(text) > 1_048_576:
         raise ValueError('JSON record exceeds 1 MiB')
-    return json.loads(text)
+    def invalid_constant(value):
+        raise ValueError('Non-finite JSON constant')
+    try:
+        data = json.loads(text, parse_constant=invalid_constant)
+    except RecursionError:
+        raise ValueError('JSON record nesting is too deep') from None
+    pending = [(data, 0)]
+    while pending:
+        value, depth = pending.pop()
+        if depth > 64:
+            raise ValueError('JSON record nesting is too deep')
+        children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+        pending.extend((child, depth + 1) for child in children)
+    return data
 
 
 def atomic_json(path, data, *, backup=False):

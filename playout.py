@@ -33,7 +33,7 @@ class RequiredSchedule:
         if self.path is not None:
             try:
                 record = read_json(self.path)
-                if not isinstance(record, dict) or record.get('schema_version') != 1:
+                if not isinstance(record, dict) or type(record.get('schema_version')) is not int or record.get('schema_version') != 1:
                     raise ValueError('Invalid required completion record')
                 last, anchor = record.get('last_success_utc'), record.get('started_utc')
                 if not valid_timestamp(anchor) or (last is not None and not valid_timestamp(last)):
