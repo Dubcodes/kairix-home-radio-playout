@@ -16,6 +16,12 @@ DEFAULTS = {
     'music_per_cycle': [1, 2], 'advert_per_cycle': [1, 2],
     'recursive_scan': True, 'library_refresh_seconds': 30,
     'library_max_entries': 10000, 'library_scan_seconds': 5,
+    'analysis_enabled': False, 'ffmpeg_path': 'ffmpeg', 'ffprobe_path': 'ffprobe',
+    'analysis_concurrency': 1, 'analysis_timeout_seconds': 120,
+    'analysis_queue_limit': 256, 'analysis_cache_entries': 10000,
+    'analysis_cache_max_bytes': 50_000_000, 'analysis_cache_retention_days': 90,
+    'analysis_failure_retry_seconds': 3600, 'analysis_silence_db': -55,
+    'analysis_minimum_silence': .15,
     'volume': 80, 'fade_seconds': 1.5, 'finish_advert': True,
     'show_cooldown_seconds': 120, 'poll_seconds': .5, 'auto_start': False,
     'audio_device_id': '',
@@ -67,16 +73,25 @@ def normalize(raw):
         ('show_cooldown_seconds', 0, 86400), ('poll_seconds', .05, 60),
         ('library_refresh_seconds', 1, 86400), ('library_scan_seconds', .01, 60),
         ('library_max_entries', 1, 1000000),
+        ('analysis_concurrency', 1, 2), ('analysis_timeout_seconds', 1, 3600),
+        ('analysis_queue_limit', 1, 10000), ('analysis_cache_entries', 1, 100000),
+        ('analysis_cache_max_bytes', 100000, 1000000000),
+        ('analysis_cache_retention_days', 1, 3650),
+        ('analysis_failure_retry_seconds', 60, 86400),
+        ('analysis_silence_db', -100, -20), ('analysis_minimum_silence', .01, 5),
     ):
         val = cfg[key]
         if (type(val) not in (int, float) or not math.isfinite(val)
                 or not low <= val <= high):
             raise ValueError('Invalid ' + key)
-    if type(cfg['library_max_entries']) is not int:
-        raise ValueError('library_max_entries must be an integer')
-    for key in ('recursive_scan', 'finish_advert', 'auto_start'):
+    for key in ('library_max_entries', 'analysis_concurrency', 'analysis_queue_limit',
+                'analysis_cache_entries', 'analysis_cache_max_bytes', 'analysis_cache_retention_days'):
+        if type(cfg[key]) is not int: raise ValueError(key + ' must be an integer')
+    for key in ('recursive_scan', 'finish_advert', 'auto_start', 'analysis_enabled'):
         if type(cfg[key]) is not bool:
             raise ValueError(key + ' must be a boolean')
+    for key in ('ffmpeg_path', 'ffprobe_path'):
+        if not isinstance(cfg[key], str) or not cfg[key].strip(): raise ValueError('Invalid ' + key)
     for section in ('mqtt', 'xschedule'):
         if type(cfg[section]['enabled']) is not bool:
             raise ValueError(section + '.enabled must be a boolean')

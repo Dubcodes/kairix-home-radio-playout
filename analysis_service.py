@@ -1,0 +1,176 @@
+"""Optional bounded analysis worker with RAM lookups and batched SQLite writes."""
+import json
+import os
+from pathlib import Path
+import queue
+import shutil
+import sqlite3
+import threading
+import time
+
+from audio_analysis import Parameters, analyze, identity
+
+
+class AnalysisService:
+    def __init__(self, config, database, *, analyzer=analyze, clock=time.monotonic):
+        self.config, self.database, self.analyzer, self.clock = config, Path(database), analyzer, clock
+        self.parameters = Parameters(config['analysis_silence_db'], config['analysis_minimum_silence'])
+        self.available = bool(shutil.which(config['ffmpeg_path']) and shutil.which(config['ffprobe_path']))
+        self.jobs = queue.PriorityQueue(maxsize=config['analysis_queue_limit'])
+        self.lock, self.cancel = threading.Lock(), threading.Event()
+        self.results, self.pending, self.failures = {}, set(), {}
+        self.dirty = {}
+        self.hits = self.misses = self.completed = 0
+        self.active = ''
+        self.error = ''
+        self._serial = 0
+        self._connection = None
+        if config['analysis_enabled']:
+            self._open()
+        self.workers = []
+        if config['analysis_enabled'] and self.available:
+            for number in range(config['analysis_concurrency']):
+                worker = threading.Thread(target=self._work, name=f'radio-analysis-{number}', daemon=True)
+                worker.start()
+                self.workers.append(worker)
+
+    def _open(self):
+        try:
+            self.database.parent.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(self.database, timeout=.2, check_same_thread=False)
+            db.execute('CREATE TABLE IF NOT EXISTS analysis (path TEXT PRIMARY KEY, data TEXT NOT NULL, touched REAL NOT NULL)')
+            # Only the bounded most recent index enters RAM. Offline drives remain in SQLite.
+            rows = db.execute('SELECT path,data FROM analysis ORDER BY touched DESC LIMIT ?',
+                              (self.config['analysis_cache_entries'],)).fetchall()
+            for path, raw in rows:
+                try:
+                    result = json.loads(raw)
+                    if result.get('schema_version') == 1 and result.get('parameters') == vars(self.parameters):
+                        self.results[path] = result
+                except (ValueError, TypeError):
+                    continue
+            self._connection = db
+        except (sqlite3.DatabaseError, OSError) as exc:
+            self.error = f'Analysis cache unavailable: {type(exc).__name__}'
+            try: db.close()
+            except (NameError, Exception): pass
+            # Preserve bad database bytes for inspection; do not overwrite it.
+
+    def lookup(self, path):
+        key = os.path.normcase(str(Path(path).resolve()))
+        with self.lock:
+            value = self.results.get(key)
+            if value: self.hits += 1
+            else: self.misses += 1
+            return dict(value) if value else None
+
+    def offer(self, path, *, urgent=False):
+        if not self.config['analysis_enabled'] or not self.available or self.cancel.is_set(): return False
+        if urgent:
+            # Current-track offers must avoid filesystem IO on the playback owner.
+            key, file_id = os.path.normcase(os.path.abspath(path)), None
+        else:
+            try: file_id = identity(path, self.parameters)
+            except OSError: return False
+            key = file_id['path']
+        with self.lock:
+            old = self.results.get(key)
+            if file_id and old and all(old.get(field) == value for field, value in file_id.items()): return False
+            if key in self.pending: return False
+            if file_id and self.failures.get((key, file_id['mtime_ns'], file_id['size']), 0) > self.clock(): return False
+            self._serial += 1
+            try: self.jobs.put_nowait((0 if urgent else 1, self._serial, str(path), file_id))
+            except queue.Full: return False
+            self.pending.add(key)
+            return True
+
+    def discover(self, libraries):
+        """Called by the existing scan worker, never by the playback coordinator."""
+        if not self.config['analysis_enabled'] or not self.available: return
+        for paths in libraries.values():
+            for path in paths:
+                if self.cancel.is_set() or self.jobs.full(): return
+                self.offer(path)
+
+    def _work(self):
+        while not self.cancel.is_set():
+            try: _, _, path, file_id = self.jobs.get(timeout=.2)
+            except queue.Empty: continue
+            key = file_id['path'] if file_id else os.path.normcase(os.path.abspath(path))
+            with self.lock: self.active = Path(path).name
+            try:
+                if file_id is None:
+                    file_id = identity(path, self.parameters)
+                    old = self.results.get(key)
+                    if old and all(old.get(field) == value for field, value in file_id.items()):
+                        continue
+                    if self.failures.get((key, file_id['mtime_ns'], file_id['size']), 0) > self.clock():
+                        continue
+                result = self.analyzer(path, parameters=self.parameters,
+                                       ffmpeg=self.config['ffmpeg_path'], ffprobe=self.config['ffprobe_path'],
+                                       cancel=self.cancel, timeout=self.config['analysis_timeout_seconds'])
+                if identity(path, self.parameters) != file_id: raise ValueError('File changed during analysis')
+                with self.lock:
+                    self.results[key] = result
+                    self.dirty[key] = result
+                    self.completed += 1
+                    self._cap_ram()
+            except (OSError, ValueError, TimeoutError, InterruptedError) as exc:
+                with self.lock:
+                    if file_id:
+                        self.failures[(key, file_id['mtime_ns'], file_id['size'])] = self.clock() + self.config['analysis_failure_retry_seconds']
+                    self.error = f'Analysis failed ({type(exc).__name__})'
+            finally:
+                with self.lock:
+                    self.pending.discard(key)
+                    self.active = ''
+                self.jobs.task_done()
+
+    def _cap_ram(self):
+        limit = self.config['analysis_cache_entries']
+        while len(self.results) > limit:
+            victim = next((k for k in self.results if k not in self.dirty), None)
+            if victim is None:
+                # Pending writes remain bounded by the configured entry limit.
+                victim = next(iter(self.results))
+                self.dirty.pop(victim, None)
+            del self.results[victim]
+
+    def flush(self, *, force=False):
+        if self._connection is None: return
+        now = self.clock()
+        if not force and now < getattr(self, '_next_flush', 0): return
+        with self.lock:
+            batch, self.dirty = self.dirty, {}
+        if not batch: return
+        try:
+            db = self._connection
+            with db:
+                db.executemany('INSERT OR REPLACE INTO analysis(path,data,touched) VALUES(?,?,?)',
+                               [(key, json.dumps(value, ensure_ascii=False), time.time()) for key, value in batch.items()])
+                cutoff = time.time() - self.config['analysis_cache_retention_days'] * 86400
+                db.execute('DELETE FROM analysis WHERE touched < ?', (cutoff,))
+                db.execute('DELETE FROM analysis WHERE path IN (SELECT path FROM analysis ORDER BY touched DESC LIMIT -1 OFFSET ?)',
+                           (self.config['analysis_cache_entries'],))
+            self._next_flush = now + 60
+            if self.database.exists() and self.database.stat().st_size > self.config['analysis_cache_max_bytes']:
+                self.error = 'Analysis cache size limit exceeded; new writes paused'
+                self._connection.close(); self._connection = None
+        except (sqlite3.Error, OSError) as exc:
+            with self.lock: self.dirty.update(batch)
+            self.error = f'Analysis cache write failed: {type(exc).__name__}'
+            self._next_flush = now + 60
+
+    def snapshot(self):
+        with self.lock:
+            return {'analysis_available': self.available, 'analysis_cached': len(self.results),
+                    'analysis_completed': self.completed, 'analysis_pending': len(self.pending),
+                    'analysis_failures': len(self.failures), 'analysis_cache_hits': self.hits,
+                    'analysis_cache_misses': self.misses, 'analysis_active': self.active,
+                    'analysis_error': self.error}
+
+    def close(self):
+        self.cancel.set()
+        for worker in self.workers: worker.join(timeout=self.config['analysis_timeout_seconds'] + 1)
+        self.flush(force=True)
+        if self._connection: self._connection.close()

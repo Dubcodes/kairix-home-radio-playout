@@ -66,5 +66,17 @@
     "required_reserve_seconds": 60.0,
     "required_margin_seconds": 30.0,
     "unknown_show_seconds": 600.0
-  }
+  },
+  "analysis_enabled": false,
+  "ffmpeg_path": "ffmpeg",
+  "ffprobe_path": "ffprobe",
+  "analysis_concurrency": 1,
+  "analysis_timeout_seconds": 120,
+  "analysis_queue_limit": 256,
+  "analysis_cache_entries": 10000,
+  "analysis_cache_max_bytes": 50000000,
+  "analysis_cache_retention_days": 90,
+  "analysis_failure_retry_seconds": 3600,
+  "analysis_silence_db": -55,
+  "analysis_minimum_silence": 0.15
 }

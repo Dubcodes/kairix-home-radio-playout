@@ -19,6 +19,7 @@ from rotation import Rotation
 from coordinator import Controller
 from operational import SCHEMA, Settings, parse_command
 from playout import RequiredSchedule
+from analysis_service import AnalysisService
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger('radio')
@@ -399,13 +400,14 @@ def main():
     disable_quickedit()
     commands = queue.Queue(maxsize=256)
     audio = Audio(cfg)
-    libraries = LibraryIndex(cfg, isolated=True)
+    analysis = AnalysisService(cfg, runtime_root/'Data/analysis.sqlite') if cfg['analysis_enabled'] and not args.simulate else None
+    libraries = LibraryIndex(cfg, isolated=True, analysis=analysis)
     # Simulation is memory-only and never imports production operational records.
     data = runtime_root / 'Data'
     settings = Settings(cfg, None if args.simulate else data/'settings.json',
                         legacy=None if args.simulate else runtime_root/'radio-recovery.json')
     required = RequiredSchedule(settings, None if args.simulate else data/'required.json')
-    controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings, required=required)
+    controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings, required=required, analysis=analysis)
     watchdog = Watchdog(runtime_root/('watchdog-simulation.log' if args.simulate else 'watchdog.log'), before_exit=libraries.cancel)
     mqtt = None
     try:
@@ -433,6 +435,7 @@ def main():
                 if cmd == 'status': print(json.dumps(controller.snapshot(), indent=2))
                 else: controller.command(cmd, val)
             settings.flush()
+            if analysis: analysis.flush()
             controller.tick()
             if time.monotonic() - last_publish >= 1:
                 if mqtt: mqtt.publish(controller.snapshot())
@@ -450,6 +453,7 @@ def main():
             if mqtt: mqtt.close()
         finally:
             libraries.close()
+            if analysis: analysis.close()
             watchdog.stop.set()
 
 

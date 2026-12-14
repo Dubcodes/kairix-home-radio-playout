@@ -12,9 +12,10 @@ LOG = logging.getLogger('radio')
 
 class Controller:
     def __init__(self, cfg, audio, scheduler, clock=time.monotonic, libraries=None,
-                 settings=None, required=None, wall=time.time):
+                 settings=None, required=None, wall=time.time, analysis=None):
         self.cfg, self.audio, self.scheduler, self.clock = cfg, audio, scheduler, clock
         self.settings = settings or Settings(cfg, clock=clock)
+        self.analysis = analysis
         self.required = required or RequiredSchedule(self.settings, clock=clock, wall=wall)
         self.rotation = Rotation(cfg, libraries, self.settings)
         self.kind = self.track = self.fade_started = None
@@ -198,6 +199,7 @@ class Controller:
         return True
 
     def begin(self, kind, path):
+        if self.analysis is not None: self.analysis.offer(path, urgent=True)
         self.kind, self.track = kind, path
         self._last_level = None
         self.required_intact = True
@@ -314,6 +316,7 @@ class Controller:
                       'settings_error': self.settings.error, 'error': self.error,
                       'pending_show': self.pending, 'pending_categories': sorted(self.manual)})
         state.update(self.required.snapshot())
+        if self.analysis is not None: state.update(self.analysis.snapshot())
         return state
 
     def close(self):

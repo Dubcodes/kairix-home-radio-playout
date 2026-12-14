@@ -91,9 +91,10 @@ def scan(folder):
 
 
 class LibraryIndex:
-    def __init__(self, config, *, isolated=False):
+    def __init__(self, config, *, isolated=False, analysis=None):
         self.config = config
         self.isolated = isolated
+        self.analysis = analysis
         self._process = None
         self._lock = threading.Lock()
         self._files = {kind: () for kind in FOLDERS}
@@ -127,6 +128,8 @@ class LibraryIndex:
             diagnostics.extend(f'{kind}: {message}' for message in result.diagnostics)
         with self._lock:
             self._diagnostics = tuple(diagnostics)
+        if self.analysis is not None:
+            self.analysis.discover(self.snapshot())
 
     def _scan(self, kind):
         options = dict(folders=[str(p) for p in roots(self.config, kind)],
