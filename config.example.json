@@ -87,5 +87,9 @@
   "analysis_cache_retention_days": 90,
   "analysis_failure_retry_seconds": 3600,
   "analysis_silence_db": -55,
-  "analysis_minimum_silence": 0.15
+  "analysis_minimum_silence": 0.15,
+  "history_enabled": false,
+  "history_retention_days": 30,
+  "history_max_entries": 10000,
+  "history_recent_limit": 100
 }

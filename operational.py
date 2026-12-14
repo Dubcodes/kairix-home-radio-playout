@@ -33,6 +33,7 @@ SCHEMA = {
     'normalization_peak_dbtp': (-1.0, -12, 0, 'True peak ceiling dBTP'),
     'normalization_max_boost_db': (6.0, 0, 24, 'Maximum requested boost dB'),
     'normalization_max_cut_db': (18.0, 0, 30, 'Maximum attenuation dB'),
+    'repeat_avoidance': (False, None, None, 'Avoid recently completed tracks'),
     'fade_seconds': (1.5, 0, 60, 'Music interruption fade seconds'),
     'return_fade_seconds': (0.0, 0, 60, 'Radio resumption fade seconds'),
     'finish_advert': (True, None, None, 'Finish current advertisement'),

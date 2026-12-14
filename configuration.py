@@ -22,6 +22,8 @@ DEFAULTS = {
     'analysis_cache_max_bytes': 50_000_000, 'analysis_cache_retention_days': 90,
     'analysis_failure_retry_seconds': 3600, 'analysis_silence_db': -55,
     'analysis_minimum_silence': .15,
+    'history_enabled': False, 'history_retention_days': 30,
+    'history_max_entries': 10000, 'history_recent_limit': 100,
     'volume': 80, 'fade_seconds': 1.5, 'finish_advert': True,
     'show_cooldown_seconds': 120, 'poll_seconds': .5, 'auto_start': False,
     'audio_device_id': '',
@@ -79,15 +81,18 @@ def normalize(raw):
         ('analysis_cache_retention_days', 1, 3650),
         ('analysis_failure_retry_seconds', 60, 86400),
         ('analysis_silence_db', -100, -20), ('analysis_minimum_silence', .01, 5),
+        ('history_retention_days', 1, 3650), ('history_max_entries', 1, 100000),
+        ('history_recent_limit', 0, 10000),
     ):
         val = cfg[key]
         if (type(val) not in (int, float) or not math.isfinite(val)
                 or not low <= val <= high):
             raise ValueError('Invalid ' + key)
     for key in ('library_max_entries', 'analysis_concurrency', 'analysis_queue_limit',
-                'analysis_cache_entries', 'analysis_cache_max_bytes', 'analysis_cache_retention_days'):
+                'analysis_cache_entries', 'analysis_cache_max_bytes', 'analysis_cache_retention_days',
+                'history_retention_days', 'history_max_entries', 'history_recent_limit'):
         if type(cfg[key]) is not int: raise ValueError(key + ' must be an integer')
-    for key in ('recursive_scan', 'finish_advert', 'auto_start', 'analysis_enabled'):
+    for key in ('recursive_scan', 'finish_advert', 'auto_start', 'analysis_enabled', 'history_enabled'):
         if type(cfg[key]) is not bool:
             raise ValueError(key + ' must be a boolean')
     for key in ('ffmpeg_path', 'ffprobe_path'):

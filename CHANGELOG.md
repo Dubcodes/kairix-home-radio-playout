@@ -4,6 +4,10 @@
 - Optional per-category, analysis-based attenuation combines with master,
   category and fade volume. No positive gain or automatic trim is applied.
 
+## v0.2.0-dev — bounded playback history (unreleased)
+- Optional SQLite event history with RAM buffering, sixty-second write batches,
+  age and count pruning, CSV export and restart-aware recent-track avoidance.
+
 ## v0.2.0-dev — milestone 3B (unreleased)
 - Optional background analysis discovery with a bounded queue and one worker by
   default; current tracks receive priority when queue capacity permits.

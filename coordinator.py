@@ -13,12 +13,15 @@ LOG = logging.getLogger('radio')
 
 class Controller:
     def __init__(self, cfg, audio, scheduler, clock=time.monotonic, libraries=None,
-                 settings=None, required=None, wall=time.time, analysis=None):
+                 settings=None, required=None, wall=time.time, analysis=None,
+                 history=None):
         self.cfg, self.audio, self.scheduler, self.clock = cfg, audio, scheduler, clock
         self.settings = settings or Settings(cfg, clock=clock)
         self.analysis = analysis
+        self.history = history
+        self.wall = wall
         self.required = required or RequiredSchedule(self.settings, clock=clock, wall=wall)
-        self.rotation = Rotation(cfg, libraries, self.settings)
+        self.rotation = Rotation(cfg, libraries, self.settings, history)
         self.kind = self.track = self.fade_started = None
         self.return_started = None
         self.resume_fade = False
@@ -79,6 +82,7 @@ class Controller:
 
     def stop_audio(self, result='interrupted'):
         if self.track is not None:
+            if self.history: self.history.finish(result, result if result != 'complete' else '')
             if self.kind == 'required':
                 if result == 'complete' and self.required_intact:
                     self.required.completed()
@@ -224,6 +228,12 @@ class Controller:
         self.audio.volume = 0 if self.return_started is not None else effective_volume(
             self.volume, self.values[kind + '_volume'], self.track_gain)
         self.audio.play(path)
+        if self.history:
+            result = self.analysis.lookup_ready(path) if self.analysis else None
+            self.history.start(kind, path, title=(result or {}).get('title', ''),
+                               artist=(result or {}).get('artist', ''),
+                               duration=(result or {}).get('duration'),
+                               gain_db=self.track_gain)
         self.resume_fade = False
         self.apply_volume()
         self.mode = kind
@@ -333,6 +343,7 @@ class Controller:
                       'pending_show': self.pending, 'pending_categories': sorted(self.manual)})
         state.update(self.required.snapshot())
         if self.analysis is not None: state.update(self.analysis.snapshot())
+        if self.history is not None: state.update(self.history.snapshot())
         return state
 
     def close(self):

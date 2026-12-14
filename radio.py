@@ -20,6 +20,7 @@ from coordinator import Controller
 from operational import SCHEMA, Settings, parse_command
 from playout import RequiredSchedule
 from analysis_service import AnalysisService
+from playback_history import PlaybackHistory
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger('radio')
@@ -377,7 +378,14 @@ def main():
     parser.add_argument('--check', action='store_true', help='Read-only folder and xSchedule checks')
     parser.add_argument('--simulate', action='store_true', help='Real radio audio, fake 10-second shows, no MQTT')
     parser.add_argument('--recover', action='store_true', help='Restore runtime settings after watchdog restart')
+    parser.add_argument('--export-history', metavar='CSV',
+                        help='Export recorded history to CSV without starting playback')
     args = parser.parse_args()
+    if args.export_history:
+        history = PlaybackHistory(Path(args.config).resolve().parent/'Data/history.sqlite')
+        try: history.export(args.export_history)
+        finally: history.close()
+        return
     if args.check and args.simulate:
         parser.error('--check and --simulate are separate modes')
     cfg = load_config(args.config, migrate=not (args.check or args.simulate), create_folders=not args.check)
@@ -407,7 +415,13 @@ def main():
     settings = Settings(cfg, None if args.simulate else data/'settings.json',
                         legacy=None if args.simulate else runtime_root/'radio-recovery.json')
     required = RequiredSchedule(settings, None if args.simulate else data/'required.json')
-    controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings, required=required, analysis=analysis)
+    history = (PlaybackHistory(data/'history.sqlite',
+                               max_entries=cfg['history_max_entries'],
+                               retention_days=cfg['history_retention_days'],
+                               recent_limit=cfg['history_recent_limit'])
+               if cfg['history_enabled'] and not args.simulate else None)
+    controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings,
+                            required=required, analysis=analysis, history=history)
     watchdog = Watchdog(runtime_root/('watchdog-simulation.log' if args.simulate else 'watchdog.log'), before_exit=libraries.cancel)
     mqtt = None
     try:
@@ -436,6 +450,7 @@ def main():
                 else: controller.command(cmd, val)
             settings.flush()
             if analysis: analysis.flush()
+            if history: history.flush()
             controller.tick()
             if time.monotonic() - last_publish >= 1:
                 if mqtt: mqtt.publish(controller.snapshot())
@@ -454,6 +469,7 @@ def main():
         finally:
             libraries.close()
             if analysis: analysis.close()
+            if history: history.close()
             watchdog.stop.set()
 
 

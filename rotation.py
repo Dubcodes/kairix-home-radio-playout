@@ -5,10 +5,11 @@ from library import roots, scan_folders
 
 
 class Rotation:
-    def __init__(self, config, libraries=None, settings=None):
+    def __init__(self, config, libraries=None, settings=None, history=None):
         self.config = config
         self.libraries = libraries
         self.settings = settings
+        self.history = history
         self.profile = None
         self.kind = 'music'
         self.remaining = 0
@@ -31,6 +32,11 @@ class Rotation:
             candidates = list(files)
         if len(candidates) > 1 and self.last[kind] in candidates:
             candidates.remove(self.last[kind])
+        if (self.history and self.settings and self.settings.values['repeat_avoidance']
+                and kind in ('music', 'advert')):
+            recent = set(self.history.recent)
+            fresh = [p for p in candidates if str(p) not in recent]
+            if fresh: candidates = fresh
         if not candidates:
             return None
         chosen = random.choice(candidates)

@@ -164,3 +164,11 @@ unapplied until native output can be calibrated. Only entries validated by a
 background scan during this process affect playback. Trimming remains disabled
 because precise cross-format seek/end boundaries have not been verified.
 Additional milestone 3C work and native LibVLC validation remain outstanding.
+
+History checkpoint: `history_enabled` creates `Data/history.sqlite` and records
+track outcomes in RAM before sixty-second SQLite batches. Clean shutdown flushes
+pending events. `repeat_avoidance` is a live operational switch and excludes
+recently completed music/advert paths when another candidate exists. Export is
+available with `python radio.py --export-history history.csv` while playback is
+stopped. Abrupt termination can lose up to one write batch. Show requests,
+disk-byte limits and crash recovery for an active event remain outstanding.
