@@ -68,6 +68,8 @@
     "normalization_max_boost_db": 6.0,
     "normalization_max_cut_db": 18.0,
     "return_fade_seconds": 0.0,
+    "music_fade_in_seconds": 0.0,
+    "music_fade_out_seconds": 0.0,
     "special_periodic": false,
     "special_interval_seconds": 1800.0,
     "required_on_start": true,

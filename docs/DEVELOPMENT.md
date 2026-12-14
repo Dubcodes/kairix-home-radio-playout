@@ -208,3 +208,9 @@ fade controls and show/history outcomes; bound SQLite file bytes and cover
 crash recovery; validate the dashboard against an isolated HA broker and
 entity registry; test setup and migration from the extracted archive. Keep
 main and tag v0.1.2 untouched. No production system has been accessed.
+
+Music fade checkpoint: `music_fade_in_seconds` and `music_fade_out_seconds` are
+optional live controls, both zero by default. They use VLC's playback clock and
+known media length, with the existing 50-ms controller cadence and one volume
+calculation. They never affect advertisements, specials or required playouts.
+Native onset and end-boundary sound capture remains outstanding.

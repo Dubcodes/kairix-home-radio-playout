@@ -224,7 +224,8 @@ class Audio:
     def audible(self):
         if self.player.get_state() == self.vlc.State.Playing:
             audible = self.player.audio_get_volume() > 0 and self.player.audio_get_mute() != 1
-            self.heard_muted = getattr(self, 'heard_muted', False) or not audible
+            self.heard_muted = (getattr(self, 'heard_muted', False) or
+                                (not audible and not getattr(self, 'intentional_fade', False)))
             self.heard_audio = getattr(self, 'heard_audio', False) or audible
             return audible
         return True

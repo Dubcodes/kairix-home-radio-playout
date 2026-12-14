@@ -73,7 +73,9 @@ can exceed the budget; adjust the library settings for your collection.
 Optional analysis uses FFmpeg off the playback thread. With both analysis and
 normalization enabled, measured loud tracks can be attenuated before VLC master,
 category volume and fades are composed. This backend does not apply positive
-gain or automatic silence trimming. Optional history batches track outcomes to
+gain or automatic silence trimming. Optional music-only start/end fades default
+to zero; spoken categories retain full starts and natural endings. Optional
+history batches track outcomes to
 `Data/history.sqlite` and can avoid recent repeats after restart. Export with
 `python radio.py --export-history history.csv` while the player is stopped.
 

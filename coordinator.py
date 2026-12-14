@@ -25,6 +25,7 @@ class Controller:
         self.required = required or RequiredSchedule(self.settings, clock=clock, wall=wall)
         self.rotation = Rotation(cfg, libraries, self.settings, history)
         self.kind = self.track = self.fade_started = None
+        self.music_started = None
         self.return_started = None
         self.resume_fade = False
         self.pending = False
@@ -72,12 +73,22 @@ class Controller:
             envelope = fraction
             if fraction >= 1:
                 self.return_started = None
+        elif self.kind == 'music':
+            start_duration = self.values['music_fade_in_seconds']
+            if start_duration and self.music_started is not None:
+                envelope = min(envelope, max(0, min(1, (now - self.music_started) / start_duration)))
+            end_duration = self.values['music_fade_out_seconds']
+            if end_duration and self.track is not None:
+                pos, length = self.audio.position()
+                if length > 0:
+                    envelope = min(envelope, max(0, min(1, (length - pos) / (end_duration * 1000))))
         level = effective_volume(self.volume,
                                  self.values.get((self.kind or 'music') + '_volume', 100),
                                  self.track_gain, envelope)
         if self.kind == 'required' and level <= 0:
             self.required_intact = False
         self.audio.volume = level
+        self.audio.intentional_fade = self.kind == 'music' and envelope < 1 and self.level() > 0
         if level != self._last_level:
             self.audio.set_volume(level)
             self._last_level = level
@@ -96,6 +107,7 @@ class Controller:
                 self.special_at = self.clock() + self.values['special_interval_seconds']
             self.audio.stop()
         self.kind = self.track = self.fade_started = self.return_started = None
+        self.music_started = None
         self.track_gain = 0.0
 
     def apply_settings(self, changes):
@@ -214,6 +226,7 @@ class Controller:
     def begin(self, kind, path):
         if self.analysis is not None: self.analysis.offer(path, urgent=True)
         self.kind, self.track = kind, path
+        self.music_started = self.clock() if kind == 'music' else None
         self.track_gain = 0.0
         if (self.analysis is not None and self.values['normalization_enabled']
                 and self.values['normalization_' + kind]):
@@ -228,7 +241,7 @@ class Controller:
         # Never fade audible speech. A return envelope is for music only.
         if self.resume_fade and kind == 'music' and self.values['return_fade_seconds']:
             self.return_started = self.clock()
-        self.audio.volume = 0 if self.return_started is not None else effective_volume(
+        self.audio.volume = 0 if self.return_started is not None or (kind == 'music' and self.values['music_fade_in_seconds']) else effective_volume(
             self.volume, self.values[kind + '_volume'], self.track_gain)
         self.audio.play(path)
         if self.history:

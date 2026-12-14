@@ -36,6 +36,8 @@ SCHEMA = {
     'repeat_avoidance': (False, None, None, 'Avoid recently completed tracks'),
     'fade_seconds': (1.5, 0, 60, 'Music interruption fade seconds'),
     'return_fade_seconds': (0.0, 0, 60, 'Radio resumption fade seconds'),
+    'music_fade_in_seconds': (0.0, 0, 60, 'Music start fade seconds'),
+    'music_fade_out_seconds': (0.0, 0, 60, 'Music end fade seconds'),
     'finish_advert': (True, None, None, 'Finish current advertisement'),
     'show_cooldown_seconds': (120.0, 0, 86400, 'Automatic show cooldown seconds'),
     'special_periodic': (False, None, None, 'Periodic specials'),

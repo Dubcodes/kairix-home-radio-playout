@@ -14,6 +14,13 @@ class Analysis:
     def lookup_ready(self, path): return self.result
 
 
+class PositionedAudio(FakeAudio):
+    def __init__(self):
+        super().__init__()
+        self.pos = 0
+    def position(self): return self.pos, 1000
+
+
 class GainTests(unittest.TestCase):
     def test_loudness_peak_and_invalid_analysis(self):
         self.assertEqual(track_gain_db({'lufs': -10, 'true_peak_dbtp': -2}), -6)
@@ -53,6 +60,27 @@ class GainTests(unittest.TestCase):
         c.apply_settings({'normalization_enabled': True})
         c.begin('advert', Path('ad.mp3'))
         self.assertEqual(c.track_gain, 0)
+
+    def test_music_start_end_fades_do_not_touch_spoken_categories(self):
+        cfg = dict(DEFAULTS, auto_start=True)
+        clock, audio = Clock(), PositionedAudio()
+        c = Controller(cfg, audio, None, clock)
+        c.apply_settings({'music_fade_in_seconds': 1.0,
+                          'music_fade_out_seconds': .5})
+        c.begin('music', Path('song.mp3'))
+        self.assertEqual(audio.level, 0)
+        self.assertTrue(audio.intentional_fade)
+        clock.t += .5
+        c.apply_volume()
+        self.assertEqual(audio.level, 40)
+        clock.t += .5
+        audio.pos = 900
+        c.apply_volume()
+        self.assertEqual(audio.level, 16)
+        c.stop_audio('complete')
+        c.begin('advert', Path('tight-ad.mp3'))
+        self.assertEqual(audio.level, 80)
+        self.assertFalse(audio.intentional_fade)
 
 
 if __name__ == '__main__': unittest.main()

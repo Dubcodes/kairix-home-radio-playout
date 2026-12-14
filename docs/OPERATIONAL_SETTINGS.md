@@ -70,6 +70,7 @@ https://videolan.videolan.me/vlc/master/group__libvlc__audio.html.
 | `normalization_target_lufs`, `normalization_peak_dbtp` | -30 to -8 / -12 to 0; -16 / -1 |
 | `normalization_max_boost_db`, `normalization_max_cut_db` | 0–24 / 0–30; 6 / 18. Positive boost is not applied by this backend. |
 | `fade_seconds`, `return_fade_seconds` | 0–60; 1.5 / 0 |
+| `music_fade_in_seconds`, `music_fade_out_seconds` | 0–60; 0 / 0. These affect music only. |
 | `finish_advert` | boolean; true |
 | `show_cooldown_seconds` | 0–86400; 120 |
 | `special_periodic` | boolean; false |

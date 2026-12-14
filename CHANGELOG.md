@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.0-dev — music boundary fades (unreleased)
+- Optional music-only start/end fades default to zero. Intentional fade mute is
+  distinguished from failed or muted required playback.
+
 ## v0.2.0-dev — source-only candidate packaging (unreleased)
 - Allowlisted ZIP builder and extracted-archive check test; private settings,
   runtime data, tests, media and third-party binaries are excluded.

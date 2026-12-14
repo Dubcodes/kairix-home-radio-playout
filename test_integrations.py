@@ -116,6 +116,17 @@ class OutcomeTests(unittest.TestCase):
         audio.player.get_state.return_value = 1
         self.assertEqual(audio.outcome(), 'failed')
 
+    def test_intentional_music_fade_mute_is_not_a_playback_failure(self):
+        audio = self.make(6)
+        audio.intentional_fade = True
+        audio.player.audio_get_volume.return_value = 0
+        self.assertFalse(audio.audible())
+        audio.intentional_fade = False
+        audio.player.audio_get_volume.return_value = 80
+        self.assertTrue(audio.audible())
+        audio.player.get_state.return_value = 1
+        self.assertEqual(audio.outcome(), 'complete')
+
 
 
 
