@@ -207,7 +207,9 @@ Packaging checkpoint: `python package.py` creates a source-only ZIP under ignore
 `dist/`. The allowlist excludes private config, settings, runtime data, media,
 logs and tests. `test_package.py` extracts it to a temporary directory and runs
 the extracted `radio.py --check` against copied public defaults without MQTT,
-xSchedule or native audio output.
+xSchedule or native audio output. It also migrates a synthetic schema-1 config
+inside the extracted archive, verifies the original-byte backup, preserved
+unknown fields and created default folders.
 
 Continuation before any v0.2.0 release candidate claim: verify native LibVLC
 gain and clip boundaries on isolated output hardware; implement only safe

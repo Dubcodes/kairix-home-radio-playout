@@ -31,5 +31,28 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(json.loads(config.read_text())['schema_version'], 2)
             self.assertFalse((extracted/'Music').exists())
 
+    def test_extracted_legacy_migration_backs_up_and_creates_defaults(self):
+        with tempfile.TemporaryDirectory() as root:
+            archive = build(Path(root)/'candidate.zip')
+            with zipfile.ZipFile(archive) as bundle: bundle.extractall(root)
+            extracted = Path(root)/NAME
+            config = extracted/'config.json'
+            legacy = {'music_folder': 'My Music', 'advert_folder': 'Advertisements',
+                      'xschedule': {'enabled': False}, 'mqtt': {'enabled': False},
+                      'private_future_setting': {'keep': True}}
+            original = json.dumps(legacy, indent=2).encode('utf-8')
+            config.write_bytes(original)
+            command = ('from configuration import load_config; '
+                       'load_config("config.json", migrate=True, create_folders=True)')
+            result = subprocess.run([sys.executable, '-c', command], cwd=extracted,
+                                    capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            migrated = json.loads(config.read_text(encoding='utf-8'))
+            self.assertEqual(migrated['music_folders'], ['My Music'])
+            self.assertEqual(migrated['private_future_setting'], {'keep': True})
+            self.assertEqual((extracted/'config.json.bak.1').read_bytes(), original)
+            for folder in ('Music', 'Advertisements', 'Specials', 'Required Playouts'):
+                self.assertTrue((extracted/folder).is_dir())
+
 
 if __name__ == '__main__': unittest.main()
