@@ -78,6 +78,9 @@ to zero; spoken categories retain full starts and natural endings. Optional
 history batches track outcomes to
 `Data/history.sqlite` and can avoid recent repeats after restart. Export with
 `python radio.py --export-history history.csv` while the player is stopped.
+History and analysis metadata databases have configurable SQLite page ceilings;
+failed writes retain bounded RAM queues for later retry. xSchedule request
+acceptance and uncertainty are recorded when history is enabled.
 
 `Settings.html` is self-contained and works from a local file. It preserves
 unknown configuration fields and shows installation defaults. Existing live

@@ -13,9 +13,11 @@ FIELDS = ('started_utc', 'ended_utc', 'category', 'path', 'title', 'artist',
 
 class PlaybackHistory:
     def __init__(self, path, *, max_entries=10000, retention_days=30,
-                 recent_limit=100, clock=time.monotonic, wall=time.time):
+                 recent_limit=100, max_bytes=50_000_000,
+                 clock=time.monotonic, wall=time.time):
         self.path = Path(path) if path else None
         self.max_entries, self.retention_days = max_entries, retention_days
+        self.max_bytes = max_bytes
         self.clock, self.wall = clock, wall
         self.recent = deque(maxlen=recent_limit)
         self.pending = deque(maxlen=max_entries)
@@ -33,6 +35,11 @@ class PlaybackHistory:
                                 'id INTEGER PRIMARY KEY, started_utc REAL, ended_utc REAL, '
                                 'category TEXT, path TEXT, title TEXT, artist TEXT, '
                                 'duration REAL, outcome TEXT, reason TEXT, gain_db REAL)')
+                page_size = self.db.execute('PRAGMA page_size').fetchone()[0]
+                pages = max(3, max_bytes // page_size)
+                actual = self.db.execute(f'PRAGMA max_page_count={pages}').fetchone()[0]
+                if actual > pages:
+                    self.error = 'History database already exceeds configured size limit'
                 for (path_value,) in self.db.execute(
                         'SELECT path FROM events WHERE category IN ("music", "advert") '
                         'AND outcome="complete" ORDER BY id DESC LIMIT ?', (recent_limit,)):
@@ -56,6 +63,13 @@ class PlaybackHistory:
         self.pending.append(event)
         if outcome == 'complete' and event['category'] in ('music', 'advert'):
             self.recent.append(event['path'])
+
+    def record_event(self, category, path, outcome, reason=''):
+        now = self.wall()
+        self.pending.append(dict(started_utc=now, ended_utc=now,
+                                 category=category, path=str(path), title='',
+                                 artist='', duration=None, outcome=outcome,
+                                 reason=reason, gain_db=0))
 
     def flush(self, *, force=False):
         if not force and self.clock() < self.next_flush: return

@@ -170,8 +170,16 @@ track outcomes in RAM before sixty-second SQLite batches. Clean shutdown flushes
 pending events. `repeat_avoidance` is a live operational switch and excludes
 recently completed music/advert paths when another candidate exists. Export is
 available with `python radio.py --export-history history.csv` while playback is
-stopped. Abrupt termination can lose up to one write batch. Show requests,
-disk-byte limits and crash recovery for an active event remain outstanding.
+stopped. Abrupt termination can lose up to one write batch. Crash recovery
+for an active event remains outstanding.
+
+Storage follow-up: history and analysis SQLite connections now set maximum page
+counts from their configured byte ceilings, use DELETE journals and reclaim free
+pages incrementally after prunes. Over-limit inserts retain a bounded RAM batch
+and report an error. Journal files can temporarily add space during a batch;
+abrupt termination can still lose up to sixty seconds of ordinary history.
+History records show requests and whether xSchedule accepted a command or its
+result was uncertain; it does not assert RF broadcast completion.
 
 Reliability checkpoint: application and watchdog logs now rotate with configurable
 five-MB files and five backups; `start.bat` backs off restart delays from five
@@ -203,9 +211,9 @@ xSchedule or native audio output.
 
 Continuation before any v0.2.0 release candidate claim: verify native LibVLC
 gain and clip boundaries on isolated output hardware; implement only safe
-positive gain/leading or trailing trim after that evidence; finish category
-fade controls and show/history outcomes; bound SQLite file bytes and cover
-crash recovery; validate the dashboard against an isolated HA broker and
+positive gain/leading or trailing trim after that evidence; verify optional
+music fades and show completion on native audio; cover active-event crash
+recovery; validate the dashboard against an isolated HA broker and
 entity registry; test setup and migration from the extracted archive. Keep
 main and tag v0.1.2 untouched. No production system has been accessed.
 

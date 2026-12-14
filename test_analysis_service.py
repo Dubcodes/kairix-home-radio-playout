@@ -60,6 +60,17 @@ class ServiceTests(unittest.TestCase):
     def test_offline_library_is_not_pruned_on_refresh(self):
         s=self.service(); s.offer(self.file); self.wait(s); s.close(); self.file.unlink()
         s=self.service(); self.assertIsNotNone(s.lookup(self.file)); s.discover({'music':[]}); self.assertIsNotNone(s.lookup(self.file)); s.close()
+    def test_database_page_limit_keeps_metadata_in_memory(self):
+        self.cfg['analysis_cache_max_bytes']=100000
+        s=self.service()
+        with s.lock:
+            record=self.analyze(self.file,parameters=s.parameters)
+            record['title']='x'*200000
+            s.dirty[record['path']]=record
+        s.flush(force=True)
+        self.assertIn('failed', s.snapshot()['analysis_error'])
+        self.assertLessEqual(self.db.stat().st_size,100000)
+        s.close()
     def test_slow_analysis_does_not_block_playback(self):
         blocker=Mock(side_effect=lambda *a,**k: (time.sleep(.4),self.analyze(*a,**k))[1])
         with patch('analysis_service.shutil.which',return_value='test-tool'):

@@ -95,6 +95,7 @@
   "history_retention_days": 30,
   "history_max_entries": 10000,
   "history_recent_limit": 100,
+  "history_max_bytes": 50000000,
   "log_max_bytes": 5000000,
   "log_backups": 5,
   "watchdog_max_bytes": 5000000,

@@ -453,7 +453,8 @@ def main():
     history = (PlaybackHistory(data/'history.sqlite',
                                max_entries=cfg['history_max_entries'],
                                retention_days=cfg['history_retention_days'],
-                               recent_limit=cfg['history_recent_limit'])
+                               recent_limit=cfg['history_recent_limit'],
+                               max_bytes=cfg['history_max_bytes'])
                if cfg['history_enabled'] and not args.simulate else None)
     controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings,
                             required=required, analysis=analysis, history=history)

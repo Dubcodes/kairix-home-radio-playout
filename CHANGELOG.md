@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.0-dev — SQLite storage ceilings (unreleased)
+- Configurable history database byte ceiling and bounded analysis cache pages.
+  Show request/accepted/uncertain outcomes enter the batched history queue.
+
 ## v0.2.0-dev — music boundary fades (unreleased)
 - Optional music-only start/end fades default to zero. Intentional fade mute is
   distinguished from failed or muted required playback.

@@ -24,6 +24,7 @@ DEFAULTS = {
     'analysis_minimum_silence': .15,
     'history_enabled': False, 'history_retention_days': 30,
     'history_max_entries': 10000, 'history_recent_limit': 100,
+    'history_max_bytes': 50_000_000,
     'log_max_bytes': 5_000_000, 'log_backups': 5,
     'watchdog_max_bytes': 5_000_000, 'watchdog_backups': 5,
     'volume': 80, 'fade_seconds': 1.5, 'finish_advert': True,
@@ -50,6 +51,7 @@ NUMERIC_RANGES = {
     'analysis_silence_db': (-100, -20), 'analysis_minimum_silence': (.01, 5),
     'history_retention_days': (1, 3650), 'history_max_entries': (1, 100000),
     'history_recent_limit': (0, 10000), 'log_max_bytes': (100000, 100000000),
+    'history_max_bytes': (100000, 1000000000),
     'log_backups': (0, 20), 'watchdog_max_bytes': (100000, 100000000),
     'watchdog_backups': (0, 20), 'xschedule.timeout_seconds': (.05, 60),
 }
@@ -57,6 +59,7 @@ INTEGER_FIELDS = {'library_max_entries', 'analysis_concurrency', 'analysis_queue
                   'analysis_cache_entries', 'analysis_cache_max_bytes',
                   'analysis_cache_retention_days', 'history_retention_days',
                   'history_max_entries', 'history_recent_limit', 'log_max_bytes',
+                  'history_max_bytes',
                   'log_backups', 'watchdog_max_bytes', 'watchdog_backups'}
 
 

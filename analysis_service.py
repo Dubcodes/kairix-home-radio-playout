@@ -39,7 +39,14 @@ class AnalysisService:
         try:
             self.database.parent.mkdir(parents=True, exist_ok=True)
             db = sqlite3.connect(self.database, timeout=.2, check_same_thread=False)
+            db.execute('PRAGMA journal_mode=DELETE')
+            db.execute('PRAGMA auto_vacuum=INCREMENTAL')
             db.execute('CREATE TABLE IF NOT EXISTS analysis (path TEXT PRIMARY KEY, data TEXT NOT NULL, touched REAL NOT NULL)')
+            page_size = db.execute('PRAGMA page_size').fetchone()[0]
+            pages = max(3, self.config['analysis_cache_max_bytes'] // page_size)
+            actual = db.execute(f'PRAGMA max_page_count={pages}').fetchone()[0]
+            if actual > pages:
+                self.error = 'Analysis cache already exceeds configured size limit'
             # Only the bounded most recent index enters RAM. Offline drives remain in SQLite.
             rows = db.execute('SELECT path,data FROM analysis ORDER BY touched DESC LIMIT ?',
                               (self.config['analysis_cache_entries'],)).fetchall()
@@ -166,6 +173,7 @@ class AnalysisService:
                 db.execute('DELETE FROM analysis WHERE touched < ?', (cutoff,))
                 db.execute('DELETE FROM analysis WHERE path IN (SELECT path FROM analysis ORDER BY touched DESC LIMIT -1 OFFSET ?)',
                            (self.config['analysis_cache_entries'],))
+                db.execute('PRAGMA incremental_vacuum(32)')
             self._next_flush = now + 60
             if self.database.exists() and self.database.stat().st_size > self.config['analysis_cache_max_bytes']:
                 self.error = 'Analysis cache size limit exceeded; new writes paused'

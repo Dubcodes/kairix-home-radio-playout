@@ -8,6 +8,8 @@ from configuration import DEFAULTS
 from operational import Settings
 from rotation import Rotation
 from test_radio import Clock
+from test_radio import FakeAudio, FakeScheduler
+from coordinator import Controller
 
 
 class HistoryTests(unittest.TestCase):
@@ -71,6 +73,29 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(r.choose('music'), files[1])
         finally:
             h.close()
+
+    def test_database_byte_ceiling_keeps_pending_on_full(self):
+        h = self.open(max_bytes=100000)
+        try:
+            h.start('music', 'x' * 200000)
+            h.finish('complete')
+            h.flush(force=True)
+            self.assertEqual(h.snapshot()['history_pending'], 1)
+            self.assertIn('failed', h.snapshot()['history_error'])
+            self.assertLessEqual(self.path.stat().st_size, 100000)
+        finally:
+            h.close()
+
+    def test_show_request_and_accepted_outcome_are_recorded(self):
+        h = PlaybackHistory(None, clock=self.clock, wall=self.wall)
+        cfg = dict(DEFAULTS, auto_start=True, music_folders=[], advert_folders=[])
+        c = Controller(cfg, FakeAudio(), FakeScheduler(), self.clock, history=h)
+        c.tick()
+        c.command('play_show')
+        c.tick()
+        self.assertEqual([(event['category'], event['outcome']) for event in h.pending],
+                         [('show', 'requested'), ('show', 'accepted')])
+        c.close()
 
 
 if __name__ == '__main__': unittest.main()

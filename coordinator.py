@@ -154,6 +154,7 @@ class Controller:
                 if not self.enabled or self.pending or self.busy or not self.online or self.status.get('status') != 'idle': return
                 if cmd == 'viewer_show' and self.clock() < self.cooldown_until: return
                 self.pending = True
+                if self.history: self.history.record_event('show', '', 'requested', cmd)
                 LOG.info('Show requested (%s)', cmd)
         except (ValueError, TypeError, KeyError, RecursionError):
             self.error = 'Invalid command/settings profile: ' + str(cmd)
@@ -186,12 +187,14 @@ class Controller:
         try:
             step = self.scheduler.select()
         except Exception as exc:
+            if self.history: self.history.record_event('show', '', 'failed', type(exc).__name__)
             self.pending = False
             self.error = str(exc)
             LOG.warning('Unable to select show: %s', exc)
             return
         duration = show_duration(step, self.values['unknown_show_seconds'])
         if self.values['required_enabled'] and duration + self.required.reserve() >= self.values['required_max_seconds']:
+            if self.history: self.history.record_event('show', step['name'], 'deferred', 'required interval')
             self.pending = False
             self.error = 'Show duration budget exceeds required interval; show deferred'
             return
@@ -205,9 +208,11 @@ class Controller:
         self.show_hold_until = now + 8
         try:
             self.scheduler.start(step)
+            if self.history: self.history.record_event('show', step['name'], 'accepted')
             self.error = ''
             LOG.info('Requested sequence: %s', step['name'])
         except Exception as exc:
+            if self.history: self.history.record_event('show', step['name'], 'uncertain', type(exc).__name__)
             self.error = str(exc)
             LOG.warning('Show command uncertain or failed: %s', exc)
         self.show_hold_until = self.clock() + 8
