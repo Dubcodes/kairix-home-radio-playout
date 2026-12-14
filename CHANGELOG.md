@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-dev — Home Assistant status (unreleased)
+- Track title/artist and diagnostic sensors; optional progress discovery and
+  state publishing. Uptime bucketing avoids one MQTT publish per playback tick.
+- Added a generic built-in-card dashboard example.
+
 ## v0.2.0-dev — offline settings editor (unreleased)
 - Self-contained `Settings.html` with grouped controls, local JSON import/export,
   legacy migration, unknown-field preservation and Python-generated schema.

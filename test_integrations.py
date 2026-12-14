@@ -72,6 +72,21 @@ class MQTTTests(unittest.TestCase):
             mqtt.publish({'volume': 80, 'position_ms': 30})
         self.assertEqual(mqtt.client.publish.call_count, 4)
 
+    def test_discovery_progress_opt_in_and_uptime_bucket(self):
+        mqtt = self.make()
+        mqtt.cfg = {'publish_progress': True}
+        mqtt.discover()
+        configs = {call.args[0]: call.args[1] for call in mqtt.client.publish.call_args_list}
+        self.assertIn('homeassistant/sensor/christmas_radio/position_ms/config', configs)
+        self.assertIn('homeassistant/sensor/christmas_radio/title/config', configs)
+        self.assertIn('homeassistant/number/christmas_radio/normalization_target_lufs/config', configs)
+        mqtt.client.reset_mock()
+        mqtt.cfg = {}
+        with patch('radio.time.monotonic', return_value=100):
+            mqtt.publish({'volume': 80, 'uptime_seconds': 11})
+            mqtt.publish({'volume': 80, 'uptime_seconds': 12})
+        self.assertEqual(mqtt.client.publish.call_count, 2)
+
 
 class OutcomeTests(unittest.TestCase):
     def make(self, state):

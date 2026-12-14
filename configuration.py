@@ -32,7 +32,8 @@ DEFAULTS = {
     'xschedule': {'enabled': False, 'url': 'http://127.0.0.1:80',
                   'playlist': 'Christmas Shows', 'timeout_seconds': 1.5},
     'mqtt': {'enabled': False, 'host': '', 'port': 1883, 'username': '',
-             'password': '', 'tls': False, 'topic': 'christmas/radio',
+             'password': '', 'tls': False, 'publish_progress': False,
+             'topic': 'christmas/radio',
              'device_id': 'christmas_radio'},
 }
 
@@ -110,6 +111,8 @@ def normalize(raw):
     for section in ('mqtt', 'xschedule'):
         if type(cfg[section]['enabled']) is not bool:
             raise ValueError(section + '.enabled must be a boolean')
+    if type(cfg['mqtt']['publish_progress']) is not bool:
+        raise ValueError('mqtt.publish_progress must be a boolean')
     timeout = cfg['xschedule']['timeout_seconds']
     low, high = NUMERIC_RANGES['xschedule.timeout_seconds']
     if type(timeout) not in (int, float) or not math.isfinite(timeout) or not low <= timeout <= high:

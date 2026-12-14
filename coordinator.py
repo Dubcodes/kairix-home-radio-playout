@@ -332,6 +332,7 @@ class Controller:
 
     def snapshot(self):
         pos, length = self.audio.position() if self.track else (0, 0)
+        metadata = self.analysis.lookup_ready(self.track) if self.track and self.analysis else None
         counts = ({kind: len(files) for kind, files in self.rotation.libraries.snapshot().items()}
                   if self.rotation.libraries else self.rotation.counts)
         state = {k: ('ON' if v else 'OFF') if type(v) is bool else v for k, v in self.values.items()}
@@ -339,6 +340,10 @@ class Controller:
                       'category': self.kind or ('show' if self.mode == 'show' else ''),
                       'position_ms': self.status.get('positionms', 0) if self.mode == 'show' else pos,
                       'duration_ms': self.status.get('lengthms', 0) if self.mode == 'show' else length,
+                      'remaining_ms': max(0, length - pos) if self.track and length > 0 else None,
+                      'title': (metadata or {}).get('title') or (self.track.stem if self.track else ''),
+                      'artist': (metadata or {}).get('artist', ''),
+                      'analysis_available': False,
                       'xschedule': 'ON' if self.online else 'OFF', 'xschedule_enabled': self.scheduler is not None,
                       **{k + '_count': count for k, count in counts.items()},
                       'library_diagnostics': list(self.rotation.libraries.diagnostics) if self.rotation.libraries else [],

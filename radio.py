@@ -335,6 +335,21 @@ class MQTT:
         def state(key): return {'state_topic': self.base + '/state', 'value_template': '{{ value_json.' + key + ' }}'}
         for key, name in [('mode','Playback mode'), ('track','Now playing'), ('category','Track category'), ('music_count','Music tracks'), ('advert_count','Advertisements'), ('special_count', 'Specials'), ('required_count', 'Required playouts'), ('error','Last error'), ('settings_error', 'Settings persistence error'), ('required_error', 'Required playout error'), ('required_last_success_utc', 'Last completed required playout'), ('required_next_due_utc', 'Next required playout due')]:
             entity('sensor', key, name, **state(key))
+        for key, name in [('title', 'Track title'), ('artist', 'Track artist')]:
+            entity('sensor', key, name, **state(key))
+        for key, name in [('analysis_available', 'Audio analysis available'),
+                          ('uptime_seconds', 'Radio uptime seconds'),
+                          ('library_last_scan_utc', 'Last library scan'),
+                          ('last_successful_playback_utc', 'Last completed track')]:
+            entity('sensor', key, name, **state(key), entity_category='diagnostic')
+        if getattr(self, 'cfg', {}).get('publish_progress', False):
+            for key, name in [('position_ms', 'Track position ms'),
+                              ('duration_ms', 'Track duration ms'),
+                              ('remaining_ms', 'Track remaining ms')]:
+                entity('sensor', key, name, **state(key), entity_category='diagnostic')
+        elif hasattr(self, 'cfg'):
+            for key in ('position_ms', 'duration_ms', 'remaining_ms'):
+                self.client.publish(f'homeassistant/sensor/{self.uid}/{key}/config', '', qos=1, retain=True)
         if self.scheduler_enabled:
             entity('binary_sensor', 'xschedule', 'xSchedule connection', **state('xschedule'), device_class='connectivity')
         else:
@@ -367,6 +382,9 @@ class MQTT:
         if not self.cfg.get('publish_progress', False):
             snapshot.pop('position_ms', None)
             snapshot.pop('duration_ms', None)
+            snapshot.pop('remaining_ms', None)
+        if 'uptime_seconds' in snapshot:
+            snapshot['uptime_seconds'] = 30 * (snapshot['uptime_seconds'] // 30)
         now = time.monotonic()
         if snapshot != self.last_snapshot or now - self.last_publish >= 30:
             self.client.publish(self.base + '/state', json.dumps(dict(snapshot, heartbeat='ON')), qos=0, retain=True)

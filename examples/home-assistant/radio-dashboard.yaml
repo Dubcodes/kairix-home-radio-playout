@@ -1,0 +1,81 @@
+# Generic built-in Home Assistant cards. Check entity IDs assigned by your HA
+# installation; old installations may retain earlier customized entity IDs.
+# Optional progress sensors require mqtt.publish_progress=true and should be
+# excluded from Recorder (see README in this directory).
+type: vertical-stack
+cards:
+  - type: markdown
+    content: >-
+      ## {{ states('sensor.christmas_radio_track_title') | default('Radio', true) }}
+      {% set artist = states('sensor.christmas_radio_track_artist') %}
+      {% if artist not in ['unknown', 'unavailable', ''] %}{{ artist }} · {% endif %}
+      {{ states('sensor.christmas_radio_track_category') }}
+  - type: entities
+    entities:
+      - entity: sensor.christmas_radio_playback_mode
+        name: Player
+      - entity: sensor.christmas_radio_now_playing
+        name: File
+      - entity: number.christmas_radio_radio_volume
+        name: VLC master volume (radio only)
+      - entity: sensor.christmas_radio_next_required_playout_due
+        name: Next required playout
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: switch.christmas_radio_radio
+        state: 'off'
+    card:
+      type: button
+      entity: switch.christmas_radio_radio
+      name: Start radio
+      icon: mdi:play
+      tap_action:
+        action: toggle
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: switch.christmas_radio_radio
+        state: 'on'
+    card:
+      type: horizontal-stack
+      cards:
+        - type: button
+          entity: switch.christmas_radio_radio
+          name: Stop radio
+          icon: mdi:stop
+          tap_action:
+            action: toggle
+        - type: button
+          entity: button.christmas_radio_skip_radio_track
+          name: Skip track
+          icon: mdi:skip-next
+          tap_action:
+            action: perform-action
+            perform_action: button.press
+            target:
+              entity_id: button.christmas_radio_skip_radio_track
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: binary_sensor.christmas_radio_xschedule_connection
+        state: 'on'
+    card:
+      type: button
+      entity: button.christmas_radio_play_random_show
+      name: Play show
+      icon: mdi:lightbulb-on
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.christmas_radio_play_random_show
+  - type: entities
+    title: Radio settings
+    entities:
+      - entity: switch.christmas_radio_automatic_shows
+        name: Viewer-triggered shows
+      - entity: switch.christmas_radio_loudness_attenuation_enabled
+        name: Loudness attenuation
+# For Stop show, add the Stop button exposed by your xSchedule integration.
+# Kairix does not send an unverified stop-show command to xSchedule.

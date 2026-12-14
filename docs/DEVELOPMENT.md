@@ -186,3 +186,11 @@ unknown-field preservation, validation and download round trip. It never reads
 `Data/settings.json`; that file's live overrides remain separate and can be reset
 using the console `reset_settings` command. Test a second browser and small-window
 layout before operator use.
+
+MQTT checkpoint: the existing device and entity unique IDs remain. New title,
+artist and diagnostic sensors use the same retained state topic. Progress
+entities appear only when `mqtt.publish_progress` is true. Uptime is rounded to
+30-second increments before publish, avoiding otherwise constant state changes.
+No production broker was contacted. The generic dashboard example uses standard
+Home Assistant cards; operator entity IDs and xSchedule Stop Show controls need
+local adaptation.
