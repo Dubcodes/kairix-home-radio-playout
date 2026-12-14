@@ -21,7 +21,8 @@ class ServiceTests(unittest.TestCase):
         from audio_analysis import identity
         return dict(identity(path,kw['parameters']),lufs=-16.,true_peak_dbtp=-2.,loudness_range=3.,duration=2.,leading_silence=0.,trailing_silence=0.,artist='',title='test')
     def service(self):
-        return AnalysisService(self.cfg,self.db,analyzer=self.fake)
+        with patch('analysis_service.shutil.which',return_value='test-tool'):
+            return AnalysisService(self.cfg,self.db,analyzer=self.fake)
     def wait(self,service,n=1):
         limit=time.monotonic()+3
         while service.snapshot()['analysis_completed']<n and time.monotonic()<limit: time.sleep(.01)
@@ -36,7 +37,8 @@ class ServiceTests(unittest.TestCase):
         s=self.service(); self.assertIsNone(s.lookup(self.file)); self.assertTrue(s.offer(self.file)); s.close()
     def test_queue_bounded_and_duplicates(self):
         blocker=Mock(side_effect=lambda *a,**k: (time.sleep(.3),self.analyze(*a,**k))[1])
-        s=AnalysisService(self.cfg,self.db,analyzer=blocker)
+        with patch('analysis_service.shutil.which',return_value='test-tool'):
+            s=AnalysisService(self.cfg,self.db,analyzer=blocker)
         self.assertTrue(s.offer(self.file)); self.assertFalse(s.offer(self.file))
         for i in range(10): (self.root/f'{i}.mp3').write_bytes(b'x'); s.offer(self.root/f'{i}.mp3')
         self.assertLessEqual(s.snapshot()['analysis_pending'],3); s.close()
@@ -44,7 +46,8 @@ class ServiceTests(unittest.TestCase):
         self.fake.side_effect=ValueError('bad audio')
         s=self.service(); s.offer(self.file); s.jobs.join(); self.assertFalse(s.offer(self.file)); self.assertEqual(s.snapshot()['analysis_failures'],1); s.close()
         with patch('analysis_service.shutil.which',return_value=None):
-            s=self.service(); self.assertFalse(s.available); self.assertFalse(s.offer(self.file)); s.close()
+            s=AnalysisService(self.cfg,self.db,analyzer=self.fake)
+            self.assertFalse(s.available); self.assertFalse(s.offer(self.file)); s.close()
     def test_corrupt_database_and_no_per_tick_writes(self):
         self.db.parent.mkdir(); self.db.write_bytes(b'corrupt SQLite')
         s=self.service(); self.assertTrue(s.snapshot()['analysis_error']); s.close()
@@ -59,7 +62,8 @@ class ServiceTests(unittest.TestCase):
         s=self.service(); self.assertIsNotNone(s.lookup(self.file)); s.discover({'music':[]}); self.assertIsNotNone(s.lookup(self.file)); s.close()
     def test_slow_analysis_does_not_block_playback(self):
         blocker=Mock(side_effect=lambda *a,**k: (time.sleep(.4),self.analyze(*a,**k))[1])
-        s=AnalysisService(self.cfg,self.db,analyzer=blocker)
+        with patch('analysis_service.shutil.which',return_value='test-tool'):
+            s=AnalysisService(self.cfg,self.db,analyzer=blocker)
         cfg=dict(DEFAULTS, auto_start=True, music_folders=[self.root], advert_folders=[])
         clock=Clock(); audio=FakeAudio(); controller=Controller(cfg,audio,None,clock,analysis=s)
         start=time.monotonic(); controller.tick()
