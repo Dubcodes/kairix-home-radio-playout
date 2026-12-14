@@ -158,5 +158,9 @@ until retention expires. Corrupt/unavailable databases leave RAM analysis workin
 without replacing the damaged file. Failed files back off for a configurable hour.
 
 The cache is metadata only; no decoded audio or transformed media is stored. FFmpeg
-results are not yet used for gain, trims or fades. Those changes remain milestone
-3C. Native LibVLC validation is outstanding.
+results now support optional conservative track attenuation in the coordinator.
+LibVLC software volume stays at or below nominal 100; positive gain remains
+unapplied until native output can be calibrated. Only entries validated by a
+background scan during this process affect playback. Trimming remains disabled
+because precise cross-format seek/end boundaries have not been verified.
+Additional milestone 3C work and native LibVLC validation remain outstanding.

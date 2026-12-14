@@ -19,6 +19,7 @@ class AnalysisService:
         self.jobs = queue.PriorityQueue(maxsize=config['analysis_queue_limit'])
         self.lock, self.cancel = threading.Lock(), threading.Event()
         self.results, self.pending, self.failures = {}, set(), {}
+        self.verified = set()  # Validated by a background stat in this process.
         self.dirty = {}
         self.hits = self.misses = self.completed = 0
         self.active = ''
@@ -64,6 +65,13 @@ class AnalysisService:
             else: self.misses += 1
             return dict(value) if value else None
 
+    def lookup_ready(self, path):
+        """Playback-safe RAM lookup; disk-loaded entries need scan validation."""
+        key = os.path.normcase(str(Path(path).resolve()))
+        with self.lock:
+            value = self.results.get(key) if key in self.verified else None
+            return dict(value) if value else None
+
     def offer(self, path, *, urgent=False):
         if not self.config['analysis_enabled'] or not self.available or self.cancel.is_set(): return False
         if urgent:
@@ -75,7 +83,10 @@ class AnalysisService:
             key = file_id['path']
         with self.lock:
             old = self.results.get(key)
-            if file_id and old and all(old.get(field) == value for field, value in file_id.items()): return False
+            if file_id and old and all(old.get(field) == value for field, value in file_id.items()):
+                self.verified.add(key)
+                return False
+            if file_id: self.verified.discard(key)
             if key in self.pending: return False
             if file_id and self.failures.get((key, file_id['mtime_ns'], file_id['size']), 0) > self.clock(): return False
             self._serial += 1
@@ -103,6 +114,7 @@ class AnalysisService:
                     file_id = identity(path, self.parameters)
                     old = self.results.get(key)
                     if old and all(old.get(field) == value for field, value in file_id.items()):
+                        with self.lock: self.verified.add(key)
                         continue
                     if self.failures.get((key, file_id['mtime_ns'], file_id['size']), 0) > self.clock():
                         continue
@@ -112,6 +124,7 @@ class AnalysisService:
                 if identity(path, self.parameters) != file_id: raise ValueError('File changed during analysis')
                 with self.lock:
                     self.results[key] = result
+                    self.verified.add(key)
                     self.dirty[key] = result
                     self.completed += 1
                     self._cap_ram()
@@ -135,6 +148,7 @@ class AnalysisService:
                 victim = next(iter(self.results))
                 self.dirty.pop(victim, None)
             del self.results[victim]
+            self.verified.discard(victim)
 
     def flush(self, *, force=False):
         if self._connection is None: return

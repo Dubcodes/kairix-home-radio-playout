@@ -6,6 +6,7 @@ import time
 from operational import SCHEMA, Settings, parse_command
 from playout import RequiredSchedule, show_duration
 from rotation import Rotation
+from audio_gain import effective_volume, track_gain_db
 
 LOG = logging.getLogger('radio')
 
@@ -34,6 +35,7 @@ class Controller:
         self.idle_reads = 0
         self.required_intact = True
         self._last_level = None
+        self.track_gain = 0.0
         if self.enabled:
             self.required.start()
 
@@ -54,20 +56,23 @@ class Controller:
         return round(self.volume * self.values.get((self.kind or 'music') + '_volume', 100) / 100)
 
     def apply_volume(self):
-        level = self.level()
         now = self.clock()
+        envelope = 1.0
         if self.fade_started is not None:
             duration = self.values['fade_seconds']
-            level = round(level * max(0, 1 - (now - self.fade_started) / duration)) if duration else 0
+            envelope = max(0, 1 - (now - self.fade_started) / duration) if duration else 0
         elif self.return_started is not None:
             duration = self.values['return_fade_seconds']
             fraction = min(1, (now - self.return_started) / duration) if duration else 1
-            level = round(level * fraction)
+            envelope = fraction
             if fraction >= 1:
                 self.return_started = None
+        level = effective_volume(self.volume,
+                                 self.values.get((self.kind or 'music') + '_volume', 100),
+                                 self.track_gain, envelope)
         if self.kind == 'required' and level <= 0:
             self.required_intact = False
-        self.audio.volume = self.level()
+        self.audio.volume = level
         if level != self._last_level:
             self.audio.set_volume(level)
             self._last_level = level
@@ -84,6 +89,7 @@ class Controller:
                 self.special_at = self.clock() + self.values['special_interval_seconds']
             self.audio.stop()
         self.kind = self.track = self.fade_started = self.return_started = None
+        self.track_gain = 0.0
 
     def apply_settings(self, changes):
         old = dict(self.values)
@@ -201,12 +207,22 @@ class Controller:
     def begin(self, kind, path):
         if self.analysis is not None: self.analysis.offer(path, urgent=True)
         self.kind, self.track = kind, path
+        self.track_gain = 0.0
+        if (self.analysis is not None and self.values['normalization_enabled']
+                and self.values['normalization_' + kind]):
+            measured = self.analysis.lookup_ready(path)
+            self.track_gain = track_gain_db(
+                measured, target=self.values['normalization_target_lufs'],
+                peak_ceiling=self.values['normalization_peak_dbtp'],
+                max_boost=self.values['normalization_max_boost_db'],
+                max_cut=self.values['normalization_max_cut_db'])
         self._last_level = None
         self.required_intact = True
         # Never fade audible speech. A return envelope is for music only.
         if self.resume_fade and kind == 'music' and self.values['return_fade_seconds']:
             self.return_started = self.clock()
-        self.audio.volume = 0 if self.return_started is not None else self.level()
+        self.audio.volume = 0 if self.return_started is not None else effective_volume(
+            self.volume, self.values[kind + '_volume'], self.track_gain)
         self.audio.play(path)
         self.resume_fade = False
         self.apply_volume()

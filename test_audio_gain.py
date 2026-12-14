@@ -1,0 +1,58 @@
+import math
+from pathlib import Path
+import unittest
+
+from audio_gain import effective_volume, track_gain_db
+from configuration import DEFAULTS
+from coordinator import Controller
+from test_radio import Clock, FakeAudio
+
+
+class Analysis:
+    def __init__(self, result): self.result = result
+    def offer(self, path, urgent=False): return False
+    def lookup_ready(self, path): return self.result
+
+
+class GainTests(unittest.TestCase):
+    def test_loudness_peak_and_invalid_analysis(self):
+        self.assertEqual(track_gain_db({'lufs': -10, 'true_peak_dbtp': -2}), -6)
+        self.assertEqual(track_gain_db({'lufs': -24, 'true_peak_dbtp': -4}), 0)
+        self.assertEqual(track_gain_db({'lufs': -18, 'true_peak_dbtp': 1}), -2)
+        self.assertEqual(track_gain_db({'lufs': math.nan, 'true_peak_dbtp': -1}), 0)
+        self.assertEqual(track_gain_db(None), 0)
+
+    def test_single_volume_envelope_and_zero(self):
+        self.assertEqual(effective_volume(80, 50, -6, .5), 10)
+        self.assertEqual(effective_volume(0, 100, -6), 0)
+        self.assertLessEqual(effective_volume(100, 100, 20), 100)
+
+    def test_controller_uses_ready_analysis_and_preserves_return_fade(self):
+        cfg = dict(DEFAULTS, auto_start=True)
+        clock, audio = Clock(), FakeAudio()
+        c = Controller(cfg, audio, None, clock,
+                       analysis=Analysis({'lufs': -10, 'true_peak_dbtp': -2}))
+        c.apply_settings({'normalization_enabled': True, 'music_volume': 50,
+                          'return_fade_seconds': 2.0})
+        c.resume_fade = True
+        c.begin('music', Path('test.mp3'))
+        self.assertEqual(audio.volume, 0)
+        clock.t += 1
+        c.apply_volume()
+        self.assertEqual(audio.volume, 10)
+        clock.t += 1
+        c.apply_volume()
+        self.assertEqual(audio.volume, 20)
+        c.apply_settings({'volume': 0})
+        self.assertEqual(audio.volume, 0)
+
+    def test_spoken_categories_opt_out(self):
+        cfg = dict(DEFAULTS, auto_start=True)
+        c = Controller(cfg, FakeAudio(), None, Clock(),
+                       analysis=Analysis({'lufs': -8, 'true_peak_dbtp': 2}))
+        c.apply_settings({'normalization_enabled': True})
+        c.begin('advert', Path('ad.mp3'))
+        self.assertEqual(c.track_gain, 0)
+
+
+if __name__ == '__main__': unittest.main()

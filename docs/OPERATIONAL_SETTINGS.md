@@ -53,7 +53,10 @@ All these files may be private and are Git-ignored under `Data/`.
 Existing MQTT unique IDs and topics are retained. The existing volume entity now
 reads **VLC master volume — radio player only**; its unique ID remains unchanged.
 No system mixer or xSchedule volume API is used. Category percentages multiply
-master volume and the current fade envelope, with no gain above 100%.
+master volume, optional analysis attenuation and the current fade envelope,
+with no gain above 100%. LibVLC documents 100% as nominal 0 dB; this backend
+does not attempt positive gain or claim calibrated target LUFS. See
+https://videolan.videolan.me/vlc/master/group__libvlc__audio.html.
 
 | Setting keys | Values / defaults |
 |---|---|
@@ -63,6 +66,9 @@ master volume and the current fade envelope, with no gain above 100%.
 | `music_enabled`, `advert_enabled` | booleans; true |
 | `special_enabled`, `required_enabled` | booleans; false |
 | `music_volume`, `advert_volume`, `special_volume`, `required_volume` | integers 0–100; 100 |
+| `normalization_enabled`, `normalization_music`, `normalization_advert`, `normalization_special`, `normalization_required` | booleans; false / true / false / false / false |
+| `normalization_target_lufs`, `normalization_peak_dbtp` | -30 to -8 / -12 to 0; -16 / -1 |
+| `normalization_max_boost_db`, `normalization_max_cut_db` | 0–24 / 0–30; 6 / 18. Positive boost is not applied by this backend. |
 | `fade_seconds`, `return_fade_seconds` | 0–60; 1.5 / 0 |
 | `finish_advert` | boolean; true |
 | `show_cooldown_seconds` | 0–86400; 120 |
