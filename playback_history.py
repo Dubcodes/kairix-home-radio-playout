@@ -5,6 +5,7 @@ import csv
 import json
 from pathlib import Path
 import sqlite3
+import threading
 import time
 
 
@@ -47,6 +48,7 @@ class PlaybackHistory:
         self.clock, self.wall = clock, wall
         self.recent = deque(maxlen=recent_limit)
         self.pending = deque(maxlen=max_entries)
+        self.lock = threading.Lock()
         self.dropped = 0
         self.current = None
         self.next_flush = clock() + 60
@@ -55,7 +57,7 @@ class PlaybackHistory:
         if self.path:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.db = sqlite3.connect(self.path, timeout=.2)
+                self.db = sqlite3.connect(self.path, timeout=.2, check_same_thread=False)
                 self.db.execute('PRAGMA journal_mode=DELETE')
                 self.db.execute('PRAGMA auto_vacuum=INCREMENTAL')
                 self.db.execute('CREATE TABLE IF NOT EXISTS events ('
@@ -100,14 +102,15 @@ class PlaybackHistory:
 
     def _queue(self, event):
         size = sum(len(str(event[key]).encode('utf-8')) for key in FIELDS)
-        if size > MAX_EVENT_BYTES:
-            self.dropped += 1
-            self.error = 'Oversized history event dropped'
-            return
-        if len(self.pending) == self.pending.maxlen:
-            self.dropped += 1
-            self.error = 'History queue full; oldest event dropped'
-        self.pending.append(event)
+        with self.lock:
+            if size > MAX_EVENT_BYTES:
+                self.dropped += 1
+                self.error = 'Oversized history event dropped'
+                return
+            if len(self.pending) == self.pending.maxlen:
+                self.dropped += 1
+                self.error = 'History queue full; oldest event dropped'
+            self.pending.append(event)
 
     def _evict_oldest(self):
         count = self.db.execute('SELECT COUNT(*) FROM events').fetchone()[0]
@@ -119,8 +122,11 @@ class PlaybackHistory:
     def flush(self, *, force=False):
         if not force and self.clock() < self.next_flush: return
         self.next_flush = self.clock() + 60
-        if not self.db or not self.pending: return
-        batch = list(self.pending)
+        if not self.db: return
+        with self.lock:
+            if not self.pending: return
+            batch = list(self.pending)
+            self.pending.clear()
         insert = ('INSERT INTO events (' + ','.join(FIELDS) + ') VALUES ('
                   + ','.join('?' for _ in FIELDS) + ')')
         try:
@@ -160,9 +166,15 @@ class PlaybackHistory:
                                 'SELECT id FROM events ORDER BY id DESC LIMIT -1 OFFSET ?)',
                                 (self.max_entries,))
                 self.db.execute('PRAGMA incremental_vacuum(32)')
-            for _ in batch: self.pending.popleft()
             if not self.dropped: self.error = ''
         except (sqlite3.Error, OSError) as exc:
+            with self.lock:
+                newer = list(self.pending)
+                self.pending.clear()
+                for event in batch + newer:
+                    if len(self.pending) == self.pending.maxlen:
+                        self.dropped += 1
+                    self.pending.append(event)
             self.error = f'History write failed: {type(exc).__name__}'
 
     def export(self, destination):
@@ -171,8 +183,9 @@ class PlaybackHistory:
         export_database(self.path, destination)
 
     def snapshot(self):
-        return {'history_pending': len(self.pending), 'history_dropped': self.dropped,
-                'history_error': self.error}
+        with self.lock:
+            return {'history_pending': len(self.pending), 'history_dropped': self.dropped,
+                    'history_error': self.error}
 
     def close(self):
         self.finish('interrupted', 'shutdown')

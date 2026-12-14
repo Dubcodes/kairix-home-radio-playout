@@ -245,3 +245,19 @@ counts. Analysis failure backoff entries expire and obey a count cap. FFmpeg and
 FFprobe output is drained with a four-MB aggregate memory ceiling; malformed
 probe/cache shapes fail safely. Focused tests fill each database normally and
 then verify a newer record persists.
+
+## Engineering hardening — persistence and scheduler
+
+One daemon persistence worker now handles ordinary settings, analysis and history
+flushes; it never owns audio or scheduling decisions and does not spawn a
+replacement if blocked. Settings take a short in-memory lock to snapshot the
+document, then release it before disk I/O. A normal shutdown joins the writer
+and force-flushes stores. If the writer is still blocked after two seconds,
+shutdown avoids concurrently closing its SQLite connections; pending ordinary
+writes may be lost. Required completion retains its immediate write attempt on
+the coordinator and reports `required_record_pending` if not durable.
+
+xSchedule HTTP responses now have a one-MiB cap and a monotonic overall deadline
+in addition to the socket timeout. Calls remain synchronous; an individual
+native socket read can still delay one coordinator iteration by its timeout.
+Ambiguous handovers remain fail-closed.

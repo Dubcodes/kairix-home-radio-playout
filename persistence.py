@@ -1,8 +1,31 @@
-"""Small atomic JSON records; no timers or background disk writers."""
+"""Small atomic JSON records and one bounded ordinary-persistence worker."""
 import json
 import os
 from pathlib import Path
 import shutil
+import threading
+
+
+class PeriodicWriter:
+    """Only ordinary debounced/batched writes; required completion stays urgent."""
+    def __init__(self, *stores):
+        self.stores = tuple(store for store in stores if store is not None)
+        self.stop = threading.Event()
+        self.error = ''
+        self.thread = threading.Thread(target=self._run, daemon=True, name='radio-persistence')
+        self.thread.start()
+
+    def _run(self):
+        while not self.stop.wait(.25):
+            for store in self.stores:
+                try: store.flush()
+                except Exception as exc:
+                    self.error = f'Persistence worker error: {type(exc).__name__}'
+
+    def close(self, timeout=2):
+        self.stop.set()
+        self.thread.join(timeout=timeout)
+        return not self.thread.is_alive()
 
 
 def read_json(path):

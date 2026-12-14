@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 from pathlib import Path
 
-from radio import Audio, MQTT
+from radio import Audio, MQTT, Scheduler
 from coordinator import Controller
 from test_radio import FakeAudio, Clock
 
@@ -87,6 +87,26 @@ class MQTTTests(unittest.TestCase):
             mqtt.publish({'volume': 80, 'uptime_seconds': 11})
             mqtt.publish({'volume': 80, 'uptime_seconds': 12})
         self.assertEqual(mqtt.client.publish.call_count, 2)
+
+
+class SchedulerBoundsTests(unittest.TestCase):
+    def test_response_size_and_deadline_are_bounded(self):
+        class Response:
+            def __init__(self, chunk, delay=0): self.chunk, self.delay = chunk, delay
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, size):
+                if self.delay:
+                    import time
+                    time.sleep(self.delay)
+                return self.chunk
+        scheduler = Scheduler({'url':'http://127.0.0.1', 'playlist':'test',
+                               'timeout_seconds':.05})
+        with patch('radio.urlopen', return_value=Response(b'x'*8192)):
+            with self.assertRaisesRegex(ValueError, '1 MiB'):
+                scheduler.request('status', {})
+        with patch('radio.urlopen', return_value=Response(b'{', .06)):
+            with self.assertRaises(TimeoutError): scheduler.request('status', {})
 
 
 class OutcomeTests(unittest.TestCase):

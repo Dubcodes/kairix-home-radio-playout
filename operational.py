@@ -3,6 +3,7 @@ import copy
 import math
 from pathlib import Path
 import shutil
+import threading
 import time
 
 from persistence import atomic_json, read_json
@@ -92,6 +93,7 @@ class Settings:
     """Main-thread-owned overrides. Five-second debounce; failed writes retry slowly."""
     def __init__(self, cfg, path=None, *, clock=time.monotonic, legacy=None):
         self.defaults = defaults_from_config(cfg)
+        self.lock = threading.Lock()
         self.values = dict(self.defaults)
         self.path = Path(path) if path is not None else None
         self.clock = clock
@@ -144,45 +146,50 @@ class Settings:
         self._saved = copy.deepcopy(document['overrides'])
 
     def update(self, changes):
-        if not isinstance(changes, dict) or set(changes) - SCHEMA.keys():
-            raise ValueError('Unknown settings profile keys')
-        candidate = dict(self.values, **changes)
-        validate(candidate)  # validate the whole profile before changing anything
-        changed = {k: v for k, v in changes.items() if self.values[k] != v}
-        if not changed:
-            return False
-        self.values = candidate
-        self.document['overrides'].update(changed)
-        self.due = self.clock() + 5
-        return True
+        with self.lock:
+            if not isinstance(changes, dict) or set(changes) - SCHEMA.keys():
+                raise ValueError('Unknown settings profile keys')
+            candidate = dict(self.values, **changes)
+            validate(candidate)  # validate the whole profile before changing anything
+            changed = {k: v for k, v in changes.items() if self.values[k] != v}
+            if not changed:
+                return False
+            self.values = candidate
+            self.document['overrides'].update(changed)
+            self.due = self.clock() + 5
+            return True
 
     def reset(self):
-        self.values = dict(self.defaults)
-        self.document['overrides'] = {k: v for k, v in self.document['overrides'].items() if k not in SCHEMA}
-        if self.document['overrides'] != self._saved:
-            self.due = self.clock() + 5
+        with self.lock:
+            self.values = dict(self.defaults)
+            self.document['overrides'] = {k: v for k, v in self.document['overrides'].items() if k not in SCHEMA}
+            if self.document['overrides'] != self._saved:
+                self.due = self.clock() + 5
 
     def flush(self, *, force=False):
-        if self.due is None or (not force and self.clock() < self.due):
-            return
-        if self.document['overrides'] == self._saved:
-            self.due = None
-            return
-        if self.path is None:
-            self.due = None
-            return
+        with self.lock:
+            if self.due is None or (not force and self.clock() < self.due):
+                return
+            if self.document['overrides'] == self._saved or self.path is None:
+                self.due = None
+                return
+            document = copy.deepcopy(self.document)
+            corrupt = self.corrupt
         try:
-            if self.corrupt and self.path.exists():
+            if corrupt and self.path.exists():
                 shutil.copyfile(self.path, self.path.with_name(self.path.name + '.corrupt'))
-            atomic_json(self.path, self.document, backup=not self.corrupt)
+            atomic_json(self.path, document, backup=not corrupt)
         except OSError:
-            self.error = 'Unable to persist operational settings; retrying in 5 seconds'
-            self.due = self.clock() + 5
+            with self.lock:
+                self.error = 'Unable to persist operational settings; retrying in 5 seconds'
+                self.due = self.clock() + 5
             return
-        self._saved = copy.deepcopy(self.document['overrides'])
-        self.corrupt = False
-        self.error = ''
-        self.due = None
+        with self.lock:
+            self._saved = document['overrides']
+            self.corrupt = False
+            self.error = ''
+            if self.document['overrides'] == self._saved:
+                self.due = None
 
 
 def parse_command(key, payload):

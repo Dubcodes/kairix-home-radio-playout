@@ -21,6 +21,7 @@ from operational import SCHEMA, Settings, parse_command
 from playout import RequiredSchedule
 from analysis_service import AnalysisService
 from playback_history import PlaybackHistory, export_database
+from persistence import PeriodicWriter
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger('radio')
@@ -99,8 +100,19 @@ class Scheduler:
 
     def request(self, endpoint, params):
         url = self.base + '/' + endpoint + '?' + urlencode(params, quote_via=quote)
+        deadline = time.monotonic() + self.timeout
         with urlopen(url, timeout=self.timeout) as response:
-            data = json.load(response)
+            chunks, size = [], 0
+            while True:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('xSchedule response deadline exceeded')
+                chunk = response.read(8192)
+                if not chunk: break
+                size += len(chunk)
+                if size > 1_048_576:
+                    raise ValueError('xSchedule response exceeds 1 MiB')
+                chunks.append(chunk)
+            data = json.loads(b''.join(chunks))
         if not isinstance(data, dict):
             raise RuntimeError('Unexpected xSchedule response')
         data = {str(k).lower(): v for k, v in data.items()}
@@ -458,6 +470,7 @@ def main():
                if cfg['history_enabled'] and not args.simulate else None)
     controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings,
                             required=required, analysis=analysis, history=history)
+    writer = PeriodicWriter(settings, analysis, history) if not args.simulate else None
     watchdog = Watchdog(runtime_root/('watchdog-simulation.log' if args.simulate else 'watchdog.log'),
                         before_exit=libraries.cancel, max_bytes=cfg['watchdog_max_bytes'],
                         backups=cfg['watchdog_backups'])
@@ -486,9 +499,6 @@ def main():
                 if cmd == 'quit': return
                 if cmd == 'status': print(json.dumps(controller.snapshot(), indent=2))
                 else: controller.command(cmd, val)
-            settings.flush()
-            if analysis: analysis.flush()
-            if history: history.flush()
             controller.tick()
             if time.monotonic() - last_publish >= 1:
                 if mqtt: mqtt.publish(controller.snapshot())
@@ -501,13 +511,19 @@ def main():
         raise SystemExit(75)
     finally:
         try:
-            controller.close()
+            controller.close(flush_settings=False)
             audio.close()
             if mqtt: mqtt.close()
         finally:
             libraries.close()
-            if analysis: analysis.close()
-            if history: history.close()
+            writer_stopped = writer.close() if writer else True
+            if writer_stopped:
+                settings.flush(force=True)
+                if analysis: analysis.close()
+                if history: history.close()
+            elif analysis:
+                # Never close a SQLite connection still owned by a blocked writer.
+                analysis.cancel.set()
             watchdog.stop.set()
 
 

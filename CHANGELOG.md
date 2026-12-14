@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-dev — ordinary persistence worker (unreleased)
+- A single bounded worker handles debounced settings and batched metadata writes
+  without delaying the playback loop. Required completion stays synchronous.
+- xSchedule responses have a deadline and one-MiB body limit.
+
 ## v0.2.0-dev — bounded metadata recovery (unreleased)
 - Read-only, formula-safe history export; old-row eviction allows new SQLite
   records after page limits are reached. Oversized records are reported/dropped.

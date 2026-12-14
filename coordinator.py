@@ -375,7 +375,7 @@ class Controller:
         if self.history is not None: state.update(self.history.snapshot())
         return state
 
-    def close(self):
+    def close(self, *, flush_settings=True):
         self.stop_audio('interrupted')
-        self.settings.flush(force=True)
+        if flush_settings: self.settings.flush(force=True)
         self.required.flush(force=True)
