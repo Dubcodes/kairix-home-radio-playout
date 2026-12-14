@@ -53,6 +53,7 @@ Backups may contain credentials and must remain private, along with runtime data
 - Test required announcements with short test intervals, muted/failed clips,
   restarts and competing shows in isolation. Verify complete speech and overdue
   reporting. Software completion is not proof of transmitter output or compliance.
-  Normalization, trim and the HTML editor are not included yet.
+  Conservative attenuation and the offline HTML editor are available for
+  isolated evaluation. Positive gain and automatic trim remain unavailable.
 
 No production configuration has been changed by this development work.

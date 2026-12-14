@@ -178,3 +178,11 @@ five-MB files and five backups; `start.bat` backs off restart delays from five
 to sixty seconds. Status includes process uptime, last successful track and
 last completed library scan. Persistent restart counters and sleep/resume
 validation remain outstanding.
+
+Editor checkpoint: `Settings.html` is a standalone local-file editor. Its embedded
+defaults, operational bounds and installation numeric ranges are generated from
+Python by `build_settings.py`. The local Chrome headless test covers v0.1 import,
+unknown-field preservation, validation and download round trip. It never reads
+`Data/settings.json`; that file's live overrides remain separate and can be reset
+using the console `reset_settings` command. Test a second browser and small-window
+layout before operator use.

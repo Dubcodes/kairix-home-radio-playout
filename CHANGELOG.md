@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.0-dev — offline settings editor (unreleased)
+- Self-contained `Settings.html` with grouped controls, local JSON import/export,
+  legacy migration, unknown-field preservation and Python-generated schema.
+
 ## v0.2.0-dev — conservative loudness attenuation (unreleased)
 - Optional per-category, analysis-based attenuation combines with master,
   category and fade volume. No positive gain or automatic trim is applied.

@@ -1,0 +1,59 @@
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+
+from build_settings import schema
+from configuration import normalize
+
+
+HTML = Path(__file__).with_name('Settings.html')
+
+
+class EditorTests(unittest.TestCase):
+    def test_embedded_schema_matches_python_and_defaults_validate(self):
+        match = re.search(r'<script id="schema" type="application/json">(.*?)</script>',
+                          HTML.read_text(encoding='utf-8'), re.S)
+        self.assertIsNotNone(match)
+        embedded = json.loads(match.group(1))
+        self.assertEqual(embedded, schema())
+        normalize(embedded['defaults'])
+
+    def test_browser_import_validate_and_download_round_trip(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('Playwright unavailable')
+        with sync_playwright() as playwright:
+            try:
+                browser = playwright.chromium.launch(channel='chrome', headless=True)
+            except Exception as exc:
+                self.skipTest('Chrome unavailable: ' + str(exc)[:100])
+            try:
+                page = browser.new_page(accept_downloads=True)
+                page.goto(HTML.as_uri())
+                self.assertIn('Kairix Radio', page.title())
+                page.evaluate("importDoc({schema_version:1,music_folder:'Old Music',custom:{preserve:42},mqtt:{host:'localhost'}})")
+                self.assertEqual(page.evaluate('doc.music_folders'), ['Old Music'])
+                self.assertEqual(page.evaluate('doc.custom.preserve'), 42)
+                page.locator('#validate').click()
+                self.assertIn('valid', page.locator('#notice').inner_text())
+                page.evaluate('window.showSaveFilePicker=undefined')
+                with page.expect_download() as info:
+                    page.locator('#save').click()
+                with tempfile.TemporaryDirectory() as root:
+                    saved = Path(root)/'config.json'
+                    info.value.save_as(saved)
+                    result = json.loads(saved.read_text(encoding='utf-8'))
+                    self.assertEqual(result['custom'], {'preserve': 42})
+                    self.assertEqual(result['mqtt']['host'], 'localhost')
+                    normalize(result)
+                page.evaluate("set('music_per_cycle',[4,1])")
+                page.locator('#validate').click()
+                self.assertIn('minimum', page.locator('#notice').inner_text())
+            finally:
+                browser.close()
+
+
+if __name__ == '__main__': unittest.main()

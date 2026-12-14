@@ -16,6 +16,8 @@ it is not a finished v0.2.0 release. Keep the production installation separate.
 2. Extract into a writable permanent directory and run `setup.bat`. It installs
    pinned Python dependencies and copies `config.example.json` to `config.json`
    only when the private config is missing.
+   Double-click `Settings.html` to edit that file offline. Save the result as
+   `config.json` beside `radio.py` while playback is stopped.
 3. Run `start.bat`. The folders `Music`, `Advertisements`, `Specials` and
    `Required Playouts` are created next to `config.json`. Add your audio to Music
    and optionally Advertisements. Type `start` and Enter to enable playback.
@@ -67,6 +69,20 @@ terminated and reaped before replacement. Incomplete scans retain cached entries
 complete scans remove vanished files. Diagnostics report errors and scan limits.
 If termination cannot be confirmed, no replacement is spawned. Large directories
 can exceed the budget; adjust the library settings for your collection.
+
+Optional analysis uses FFmpeg off the playback thread. With both analysis and
+normalization enabled, measured loud tracks can be attenuated before VLC master,
+category volume and fades are composed. This backend does not apply positive
+gain or automatic silence trimming. Optional history batches track outcomes to
+`Data/history.sqlite` and can avoid recent repeats after restart. Export with
+`python radio.py --export-history history.csv` while the player is stopped.
+
+`Settings.html` is self-contained and works from a local file. It preserves
+unknown configuration fields and shows installation defaults. Existing live
+overrides in `Data/settings.json` take precedence; use `reset_settings` in the
+radio console to reset them to installation defaults. The editor embeds a
+schema generated from Python with `python build_settings.py` after changing
+configuration definitions.
 ## Optional integrations
 
 To enable xSchedule, set `xschedule.enabled: true`, its local URL and the exact

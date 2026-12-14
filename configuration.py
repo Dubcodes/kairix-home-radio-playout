@@ -36,6 +36,28 @@ DEFAULTS = {
              'device_id': 'christmas_radio'},
 }
 
+NUMERIC_RANGES = {
+    'volume': (0, 100), 'fade_seconds': (0, 60),
+    'show_cooldown_seconds': (0, 86400), 'poll_seconds': (.05, 60),
+    'library_refresh_seconds': (1, 86400), 'library_scan_seconds': (.01, 60),
+    'library_max_entries': (1, 1000000),
+    'analysis_concurrency': (1, 2), 'analysis_timeout_seconds': (1, 3600),
+    'analysis_queue_limit': (1, 10000), 'analysis_cache_entries': (1, 100000),
+    'analysis_cache_max_bytes': (100000, 1000000000),
+    'analysis_cache_retention_days': (1, 3650),
+    'analysis_failure_retry_seconds': (60, 86400),
+    'analysis_silence_db': (-100, -20), 'analysis_minimum_silence': (.01, 5),
+    'history_retention_days': (1, 3650), 'history_max_entries': (1, 100000),
+    'history_recent_limit': (0, 10000), 'log_max_bytes': (100000, 100000000),
+    'log_backups': (0, 20), 'watchdog_max_bytes': (100000, 100000000),
+    'watchdog_backups': (0, 20), 'xschedule.timeout_seconds': (.05, 60),
+}
+INTEGER_FIELDS = {'library_max_entries', 'analysis_concurrency', 'analysis_queue_limit',
+                  'analysis_cache_entries', 'analysis_cache_max_bytes',
+                  'analysis_cache_retention_days', 'history_retention_days',
+                  'history_max_entries', 'history_recent_limit', 'log_max_bytes',
+                  'log_backups', 'watchdog_max_bytes', 'watchdog_backups'}
+
 
 def validate_ratio(value, key):
     if (not isinstance(value, (list, tuple)) or len(value) != 2
@@ -72,30 +94,13 @@ def normalize(raw):
             raise ValueError(key + ' must be an array of nonempty paths (or [])')
     for key in ('music_per_cycle', 'advert_per_cycle'):
         validate_ratio(cfg[key], key)
-    for key, low, high in (
-        ('volume', 0, 100), ('fade_seconds', 0, 60),
-        ('show_cooldown_seconds', 0, 86400), ('poll_seconds', .05, 60),
-        ('library_refresh_seconds', 1, 86400), ('library_scan_seconds', .01, 60),
-        ('library_max_entries', 1, 1000000),
-        ('analysis_concurrency', 1, 2), ('analysis_timeout_seconds', 1, 3600),
-        ('analysis_queue_limit', 1, 10000), ('analysis_cache_entries', 1, 100000),
-        ('analysis_cache_max_bytes', 100000, 1000000000),
-        ('analysis_cache_retention_days', 1, 3650),
-        ('analysis_failure_retry_seconds', 60, 86400),
-        ('analysis_silence_db', -100, -20), ('analysis_minimum_silence', .01, 5),
-        ('history_retention_days', 1, 3650), ('history_max_entries', 1, 100000),
-        ('history_recent_limit', 0, 10000),
-        ('log_max_bytes', 100000, 100000000), ('log_backups', 0, 20),
-        ('watchdog_max_bytes', 100000, 100000000), ('watchdog_backups', 0, 20),
-    ):
+    for key, (low, high) in NUMERIC_RANGES.items():
+        if '.' in key: continue
         val = cfg[key]
         if (type(val) not in (int, float) or not math.isfinite(val)
                 or not low <= val <= high):
             raise ValueError('Invalid ' + key)
-    for key in ('library_max_entries', 'analysis_concurrency', 'analysis_queue_limit',
-                'analysis_cache_entries', 'analysis_cache_max_bytes', 'analysis_cache_retention_days',
-                'history_retention_days', 'history_max_entries', 'history_recent_limit',
-                'log_max_bytes', 'log_backups', 'watchdog_max_bytes', 'watchdog_backups'):
+    for key in INTEGER_FIELDS:
         if type(cfg[key]) is not int: raise ValueError(key + ' must be an integer')
     for key in ('recursive_scan', 'finish_advert', 'auto_start', 'analysis_enabled', 'history_enabled'):
         if type(cfg[key]) is not bool:
@@ -106,7 +111,8 @@ def normalize(raw):
         if type(cfg[section]['enabled']) is not bool:
             raise ValueError(section + '.enabled must be a boolean')
     timeout = cfg['xschedule']['timeout_seconds']
-    if type(timeout) not in (int, float) or not math.isfinite(timeout) or not .05 <= timeout <= 60:
+    low, high = NUMERIC_RANGES['xschedule.timeout_seconds']
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or not low <= timeout <= high:
         raise ValueError('Invalid xschedule.timeout_seconds')
     defaults_from_config(cfg)
     return cfg
