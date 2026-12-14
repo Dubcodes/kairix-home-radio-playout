@@ -58,17 +58,19 @@ class HistoryTests(unittest.TestCase):
         h.close()
 
     def test_rotation_avoids_recent_when_alternatives_exist(self):
-        root = Path(self.temp.name)
+        root = Path(self.temp.name).resolve()
         files = [root/'one.mp3', root/'two.mp3']
         for p in files: p.touch()
         cfg = dict(DEFAULTS, music_folders=[root], advert_folders=[])
         settings = Settings(cfg)
         settings.update({'repeat_avoidance': True})
         h = self.open()
-        h.recent.append(str(files[0]))
-        r = Rotation(cfg, settings=settings, history=h)
-        self.assertEqual(r.choose('music'), files[1])
-        h.close()
+        try:
+            h.recent.append(str(files[0]))
+            r = Rotation(cfg, settings=settings, history=h)
+            self.assertEqual(r.choose('music'), files[1])
+        finally:
+            h.close()
 
 
 if __name__ == '__main__': unittest.main()
