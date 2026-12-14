@@ -134,5 +134,7 @@ or regulatory compliance.
 
 Read the authoritative [handover](docs/CODEX_HANDOVER.md),
 [development record](docs/DEVELOPMENT.md) and [changelog](CHANGELOG.md).
+Optional background FFmpeg analysis can be enabled in `config.json`; it stores
+metadata in the ignored `Data/analysis.sqlite` cache. Playback remains unchanged.
 Linux/Pi native playback is not yet supported or verified. Original-code license
 and copyright holder await confirmation; see [dependency notes](DEPENDENCIES.md).

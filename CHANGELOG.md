@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-dev — milestone 3B (unreleased)
+- Optional background analysis discovery with a bounded queue and one worker by
+  default; current tracks receive priority when queue capacity permits.
+- RAM lookup plus batched SQLite result cache, file/parameter invalidation,
+  restart reuse, failure backoff and status diagnostics. No audible processing.
+
 ## v0.2.0-dev — milestone 3 analysis checkpoint (incomplete)
 - Added a read-only FFmpeg/FFprobe measurement adapter and synthetic integration
   tests. The adapter is not yet connected to playback; normalisation, trimming,

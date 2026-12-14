@@ -141,3 +141,22 @@ streaming output limits (the adapter currently checks output size after capture)
 LibVLC gain capability investigation; conservative gain composition; optional
 boundary trimming and content-aware fades; operational/MQTT controls; full edge
 fixture coverage and native playback validation. Do not claim milestone 3 complete.
+
+## Milestone 3B — background analysis cache
+
+`AnalysisService` uses a bounded priority queue and one worker by default.
+Library refresh discovers files; track start offers the current file urgently.
+Queue deduplication and file identity checks avoid repeat work. The coordinator
+only offers paths and reads a RAM status snapshot; it never awaits FFmpeg.
+Analysis stays disabled unless `analysis_enabled` is set in private config.
+
+SQLite persists result JSON keyed by canonical path. Startup loads at most the
+configured entry limit; files changed by size/mtime or changed analysis parameters
+are reanalysed. Ordinary writes batch about once per minute and flush on shutdown.
+Age and entry limits prune old rows, while offline drives retain cached results
+until retention expires. Corrupt/unavailable databases leave RAM analysis working
+without replacing the damaged file. Failed files back off for a configurable hour.
+
+The cache is metadata only; no decoded audio or transformed media is stored. FFmpeg
+results are not yet used for gain, trims or fades. Those changes remain milestone
+3C. Native LibVLC validation is outstanding.
