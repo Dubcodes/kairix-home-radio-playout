@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.0-dev — playback path hardening (unreleased)
+- Removed synchronous path resolution from playback analysis lookups and VLC
+  media creation; failed urgent checks invalidate ready analysis metadata.
+
 ## v0.2.0-dev — SQLite storage ceilings (unreleased)
 - Configurable history database byte ceiling and bounded analysis cache pages.
   Show request/accepted/uncertain outcomes enter the batched history queue.

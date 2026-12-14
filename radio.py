@@ -173,7 +173,8 @@ class Audio:
         self.stop()
         self.heard_audio = False
         self.heard_muted = False
-        self.media = self.instance.media_new_path(str(path.resolve()))
+        # The library scanner supplied this canonical path off the playback thread.
+        self.media = self.instance.media_new_path(str(path))
         self.player.set_media(self.media)
         if self.device:
             self.player.audio_output_device_set(None, self.device)

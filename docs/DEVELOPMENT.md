@@ -224,3 +224,13 @@ optional live controls, both zero by default. They use VLC's playback clock and
 known media length, with the existing 50-ms controller cadence and one volume
 calculation. They never affect advertisements, specials or required playouts.
 Native onset and end-boundary sound capture remains outstanding.
+
+## Engineering hardening — playback paths
+
+The library scan worker canonicalizes file identities. Analysis RAM lookups,
+urgent offers and `Audio.play` now use those canonical paths without resolving
+them on the coordinator thread. Noncanonical external lookup paths simply miss
+the cache. A failed urgent identity/analysis clears the ready flag so a stale
+record cannot drive gain. LibVLC's own media open, playback, position and volume
+calls remain native backend operations; their blocking behaviour still needs
+native measurement.

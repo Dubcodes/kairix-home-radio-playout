@@ -3,6 +3,7 @@ import queue
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from pathlib import Path
 
 from radio import Audio, MQTT
 from coordinator import Controller
@@ -126,6 +127,19 @@ class OutcomeTests(unittest.TestCase):
         self.assertTrue(audio.audible())
         audio.player.get_state.return_value = 1
         self.assertEqual(audio.outcome(), 'complete')
+
+    def test_audio_play_uses_canonical_library_path_without_resolve(self):
+        audio = Audio.__new__(Audio)
+        audio.instance = Mock()
+        audio.player = Mock()
+        audio.media = None
+        audio.device = ''
+        audio.volume = 80
+        audio.player.play.return_value = 0
+        path = Path('canonical-song.mp3')
+        with patch('pathlib.Path.resolve', side_effect=AssertionError('filesystem access')):
+            audio.play(path)
+        audio.instance.media_new_path.assert_called_once_with(str(path))
 
 
 

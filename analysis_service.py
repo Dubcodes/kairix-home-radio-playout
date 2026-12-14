@@ -11,6 +11,11 @@ import time
 from audio_analysis import Parameters, analyze, identity
 
 
+def ram_key(path):
+    """Lexical key for scanner-canonical paths; never consults a filesystem."""
+    return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
 class AnalysisService:
     def __init__(self, config, database, *, analyzer=analyze, clock=time.monotonic):
         self.config, self.database, self.analyzer, self.clock = config, Path(database), analyzer, clock
@@ -65,7 +70,7 @@ class AnalysisService:
             # Preserve bad database bytes for inspection; do not overwrite it.
 
     def lookup(self, path):
-        key = os.path.normcase(str(Path(path).resolve()))
+        key = ram_key(path)
         with self.lock:
             value = self.results.get(key)
             if value: self.hits += 1
@@ -74,7 +79,7 @@ class AnalysisService:
 
     def lookup_ready(self, path):
         """Playback-safe RAM lookup; disk-loaded entries need scan validation."""
-        key = os.path.normcase(str(Path(path).resolve()))
+        key = ram_key(path)
         with self.lock:
             value = self.results.get(key) if key in self.verified else None
             return dict(value) if value else None
@@ -83,7 +88,7 @@ class AnalysisService:
         if not self.config['analysis_enabled'] or not self.available or self.cancel.is_set(): return False
         if urgent:
             # Current-track offers must avoid filesystem IO on the playback owner.
-            key, file_id = os.path.normcase(os.path.abspath(path)), None
+            key, file_id = ram_key(path), None
         else:
             try: file_id = identity(path, self.parameters)
             except OSError: return False
@@ -137,6 +142,7 @@ class AnalysisService:
                     self._cap_ram()
             except (OSError, ValueError, TimeoutError, InterruptedError) as exc:
                 with self.lock:
+                    self.verified.discard(key)
                     if file_id:
                         self.failures[(key, file_id['mtime_ns'], file_id['size'])] = self.clock() + self.config['analysis_failure_retry_seconds']
                     self.error = f'Analysis failed ({type(exc).__name__})'

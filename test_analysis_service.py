@@ -82,4 +82,14 @@ class ServiceTests(unittest.TestCase):
         self.assertIsNotNone(audio.path)
         s.close()
 
+    def test_ready_lookup_never_resolves_and_failed_urgent_invalidates(self):
+        s=self.service(); s.offer(self.file); self.wait(s)
+        with patch('pathlib.Path.resolve', side_effect=AssertionError('filesystem access')):
+            self.assertIsNotNone(s.lookup_ready(self.file))
+        self.file.unlink()
+        self.assertTrue(s.offer(self.file, urgent=True))
+        s.jobs.join()
+        self.assertIsNone(s.lookup_ready(self.file))
+        s.close()
+
 if __name__=='__main__': unittest.main()
