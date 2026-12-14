@@ -83,6 +83,11 @@ overrides in `Data/settings.json` take precedence; use `reset_settings` in the
 radio console to reset them to installation defaults. The editor embeds a
 schema generated from Python with `python build_settings.py` after changing
 configuration definitions.
+
+Build a source-only development archive with `python package.py`. The archive
+uses an explicit allowlist and excludes private configuration, `Data/`, logs,
+audio and tests. Its extracted `radio.py --check` path is covered by an offline
+test. This development archive is not a stable release or production upgrade.
 ## Optional integrations
 
 To enable xSchedule, set `xschedule.enabled: true`, its local URL and the exact

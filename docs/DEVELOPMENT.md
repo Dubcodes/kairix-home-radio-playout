@@ -194,3 +194,17 @@ entities appear only when `mqtt.publish_progress` is true. Uptime is rounded to
 No production broker was contacted. The generic dashboard example uses standard
 Home Assistant cards; operator entity IDs and xSchedule Stop Show controls need
 local adaptation.
+
+Packaging checkpoint: `python package.py` creates a source-only ZIP under ignored
+`dist/`. The allowlist excludes private config, settings, runtime data, media,
+logs and tests. `test_package.py` extracts it to a temporary directory and runs
+the extracted `radio.py --check` against copied public defaults without MQTT,
+xSchedule or native audio output.
+
+Continuation before any v0.2.0 release candidate claim: verify native LibVLC
+gain and clip boundaries on isolated output hardware; implement only safe
+positive gain/leading or trailing trim after that evidence; finish category
+fade controls and show/history outcomes; bound SQLite file bytes and cover
+crash recovery; validate the dashboard against an isolated HA broker and
+entity registry; test setup and migration from the extracted archive. Keep
+main and tag v0.1.2 untouched. No production system has been accessed.

@@ -10,7 +10,8 @@ maintained at <https://github.com/oaubert/python-vlc>; MQTT client source is at
 and notices before redistributing dependencies. These development archives contain
 source/configuration examples only, without third-party binaries or audio.
 
-FFmpeg analysis is planned, not implemented or bundled. No additional service or
-web framework is required. An MIT license is proposed for original code, pending
+FFmpeg/FFprobe analysis is optional and implemented, but not bundled. Without
+those executables, ordinary playback continues. No additional service or web
+framework is required. An MIT license is proposed for original code, pending
 confirmation of rights, copyright holder and license choice. No original-code
 license grant has been applied. Keep the GitHub repository private until reviewed.

@@ -2,6 +2,9 @@
 
 1. Leave the working installation untouched. Extract the candidate into a separate
    directory. Copy your configuration only into that private test directory.
+   The source-only ZIP is built with `python package.py` and includes the offline
+   `Settings.html` editor. Open that file locally while playback is stopped,
+   import your config, review migration, and save a copy if desired.
 2. Review paths and explicitly disable MQTT/xSchedule for offline testing. An old
    configuration containing `xschedule` without `enabled` preserves enabled behavior.
    A fresh schema-2 config has both integrations disabled.

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.0-dev — source-only candidate packaging (unreleased)
+- Allowlisted ZIP builder and extracted-archive check test; private settings,
+  runtime data, tests, media and third-party binaries are excluded.
+
 ## v0.2.0-dev — Home Assistant status (unreleased)
 - Track title/artist and diagnostic sensors; optional progress discovery and
   state publishing. Uptime bucketing avoids one MQTT publish per playback tick.
