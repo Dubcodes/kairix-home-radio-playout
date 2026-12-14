@@ -26,6 +26,6 @@ jobs:
       - name: Dependency-free unit and isolated launcher tests
         run: python -m unittest discover -v
       - name: Compile sources
-        run: python -m compileall -q radio.py configuration.py operational.py persistence.py coordinator.py rotation.py playout.py library.py audio_analysis.py analysis_service.py test_radio.py test_foundation.py test_launchers.py test_settings.py test_playout.py test_integrations.py test_scan_recovery.py test_audio_analysis.py test_analysis_service.py
+        run: python -m compileall -q .
       - name: Check standalone example without network or audio
         run: python radio.py --config config.example.json --check
