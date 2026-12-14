@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import wave
 
 from audio_analysis import Parameters, analyze, boundaries, identity, run_tool
@@ -30,6 +31,23 @@ class AnalysisTests(unittest.TestCase):
         cancel = threading.Event()
         cancel.set()
         with self.assertRaises(InterruptedError): run_tool(command, cancel, 5)
+
+    def test_child_output_is_bounded_while_streaming(self):
+        command = [sys.executable, '-c',
+                   'import sys; sys.stdout.buffer.write(b"x"*8000000); sys.stdout.flush()']
+        with self.assertRaisesRegex(ValueError, 'output too large'):
+            run_tool(command, threading.Event(), 5)
+
+    def test_malformed_probe_shapes_fail_cleanly(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/'sample.wav'
+            path.write_bytes(b'placeholder')
+            for document in ('[]', '{"streams":"bad"}',
+                             '{"streams":["bad"]}',
+                             '{"streams":[{}],"format":{"duration":{}}}'):
+                with patch('audio_analysis.shutil.which', return_value='tool'), \
+                     patch('audio_analysis.run_tool', return_value=(document, '')):
+                    with self.assertRaises(ValueError): analyze(path)
 
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'Optional FFmpeg unavailable')
     def test_measured_synthetic_audio_loudness_edges_and_unchanged_source(self):

@@ -234,3 +234,14 @@ the cache. A failed urgent identity/analysis clears the ready flag so a stale
 record cannot drive gain. LibVLC's own media open, playback, position and volume
 calls remain native backend operations; their blocking behaviour still needs
 native measurement.
+
+## Engineering hardening — bounded metadata
+
+History export now opens an existing SQLite file in read-only mode and escapes
+spreadsheet formulas in untrusted tags. History and analysis caches prune before
+insertion, evict oldest records under page pressure and retry individual records
+after a full bulk write. Oversized records and saturated RAM queues report drop
+counts. Analysis failure backoff entries expire and obey a count cap. FFmpeg and
+FFprobe output is drained with a four-MB aggregate memory ceiling; malformed
+probe/cache shapes fail safely. Focused tests fill each database normally and
+then verify a newer record persists.

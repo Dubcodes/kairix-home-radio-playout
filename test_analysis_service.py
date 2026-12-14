@@ -1,4 +1,5 @@
 import json
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -68,8 +69,47 @@ class ServiceTests(unittest.TestCase):
             record['title']='x'*200000
             s.dirty[record['path']]=record
         s.flush(force=True)
-        self.assertIn('failed', s.snapshot()['analysis_error'])
+        self.assertIn('dropped', s.snapshot()['analysis_error'])
         self.assertLessEqual(self.db.stat().st_size,100000)
+        s.close()
+
+    def test_full_cache_recovers_and_persists_new_record(self):
+        self.cfg['analysis_cache_max_bytes']=100000
+        self.cfg['analysis_cache_entries']=1000
+        s=self.service()
+        try:
+            for batch in range(12):
+                with s.lock:
+                    for index in range(16):
+                        key=f'file-{batch}-{index}'
+                        record=self.analyze(self.file,parameters=s.parameters)
+                        record['path']=key; record['title']='x'*800
+                        s.dirty[key]=record
+                s.flush(force=True)
+            with s.lock:
+                record=self.analyze(self.file,parameters=s.parameters)
+                record['path']='newest'; s.dirty['newest']=record
+            s.flush(force=True)
+            self.assertEqual(s._connection.execute(
+                'SELECT path FROM analysis WHERE path=?', ('newest',)).fetchone(), ('newest',))
+        finally:
+            s.close()
+
+    def test_failure_index_and_corrupt_cached_shape_are_bounded(self):
+        self.cfg['analysis_cache_entries']=2
+        self.fake.side_effect=ValueError('bad')
+        s=self.service()
+        for number in range(6):
+            path=self.root/f'{number}.mp3'; path.write_bytes(b'a')
+            s.offer(path); s.jobs.join()
+        self.assertLessEqual(len(s.failures),2)
+        s.close()
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute('INSERT OR REPLACE INTO analysis(path,data,touched) VALUES(?,?,?)',
+                       ('invalid','[]',time.time()))
+            db.commit()
+        s=self.service()
+        self.assertIsNone(s.lookup('invalid'))
         s.close()
     def test_slow_analysis_does_not_block_playback(self):
         blocker=Mock(side_effect=lambda *a,**k: (time.sleep(.4),self.analyze(*a,**k))[1])

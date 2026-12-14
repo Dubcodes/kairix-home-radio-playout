@@ -1,5 +1,6 @@
 """Optional bounded analysis worker with RAM lookups and batched SQLite writes."""
 import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -10,10 +11,28 @@ import time
 
 from audio_analysis import Parameters, analyze, identity
 
+MAX_RECORD_BYTES = 64_000
+
 
 def ram_key(path):
     """Lexical key for scanner-canonical paths; never consults a filesystem."""
     return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+def usable_result(result, file_id=None):
+    if not isinstance(result, dict) or result.get('schema_version') != 1:
+        return False
+    if file_id and any(result.get(field) != value for field, value in file_id.items()):
+        return False
+    if not isinstance(result.get('path'), str) or not isinstance(result.get('parameters'), dict):
+        return False
+    if type(result.get('size')) is not int or type(result.get('mtime_ns')) is not int:
+        return False
+    for field in ('lufs', 'true_peak_dbtp', 'loudness_range', 'duration',
+                  'leading_silence', 'trailing_silence'):
+        value = result.get(field)
+        if type(value) not in (int, float) or not math.isfinite(value): return False
+    return result['duration'] > 0 and result['leading_silence'] >= 0 and result['trailing_silence'] >= 0
 
 
 class AnalysisService:
@@ -26,6 +45,7 @@ class AnalysisService:
         self.results, self.pending, self.failures = {}, set(), {}
         self.verified = set()  # Validated by a background stat in this process.
         self.dirty = {}
+        self.cache_dropped = 0
         self.hits = self.misses = self.completed = 0
         self.active = ''
         self.error = ''
@@ -58,9 +78,10 @@ class AnalysisService:
             for path, raw in rows:
                 try:
                     result = json.loads(raw)
-                    if result.get('schema_version') == 1 and result.get('parameters') == vars(self.parameters):
+                    if (usable_result(result) and result['path'] == path
+                            and result.get('parameters') == vars(self.parameters)):
                         self.results[path] = result
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, KeyError):
                     continue
             self._connection = db
         except (sqlite3.DatabaseError, OSError) as exc:
@@ -94,6 +115,7 @@ class AnalysisService:
             except OSError: return False
             key = file_id['path']
         with self.lock:
+            self._prune_failures_locked()
             old = self.results.get(key)
             if file_id and old and all(old.get(field) == value for field, value in file_id.items()):
                 self.verified.add(key)
@@ -107,6 +129,15 @@ class AnalysisService:
             self.pending.add(key)
             return True
 
+    def _prune_failures_locked(self):
+        now = self.clock()
+        for key, expiry in list(self.failures.items()):
+            if expiry <= now: self.failures.pop(key, None)
+        limit = min(self.config['analysis_cache_entries'],
+                    max(1, self.config['analysis_queue_limit'] * 4))
+        while len(self.failures) > limit:
+            self.failures.pop(next(iter(self.failures)))
+
     def discover(self, libraries):
         """Called by the existing scan worker, never by the playback coordinator."""
         if not self.config['analysis_enabled'] or not self.available: return
@@ -119,21 +150,26 @@ class AnalysisService:
         while not self.cancel.is_set():
             try: _, _, path, file_id = self.jobs.get(timeout=.2)
             except queue.Empty: continue
-            key = file_id['path'] if file_id else os.path.normcase(os.path.abspath(path))
+            key = file_id['path'] if file_id else ram_key(path)
             with self.lock: self.active = Path(path).name
             try:
                 if file_id is None:
                     file_id = identity(path, self.parameters)
-                    old = self.results.get(key)
+                    with self.lock:
+                        old = self.results.get(key)
+                        retry_at = self.failures.get((key, file_id['mtime_ns'], file_id['size']), 0)
                     if old and all(old.get(field) == value for field, value in file_id.items()):
                         with self.lock: self.verified.add(key)
                         continue
-                    if self.failures.get((key, file_id['mtime_ns'], file_id['size']), 0) > self.clock():
+                    if retry_at > self.clock():
                         continue
                 result = self.analyzer(path, parameters=self.parameters,
                                        ffmpeg=self.config['ffmpeg_path'], ffprobe=self.config['ffprobe_path'],
                                        cancel=self.cancel, timeout=self.config['analysis_timeout_seconds'])
                 if identity(path, self.parameters) != file_id: raise ValueError('File changed during analysis')
+                if not usable_result(result, file_id): raise ValueError('Invalid analysis result')
+                if len(json.dumps(result, ensure_ascii=False).encode('utf-8')) > MAX_RECORD_BYTES:
+                    raise ValueError('Analysis metadata too large')
                 with self.lock:
                     self.results[key] = result
                     self.verified.add(key)
@@ -145,6 +181,7 @@ class AnalysisService:
                     self.verified.discard(key)
                     if file_id:
                         self.failures[(key, file_id['mtime_ns'], file_id['size'])] = self.clock() + self.config['analysis_failure_retry_seconds']
+                        self._prune_failures_locked()
                     self.error = f'Analysis failed ({type(exc).__name__})'
             finally:
                 with self.lock:
@@ -160,8 +197,16 @@ class AnalysisService:
                 # Pending writes remain bounded by the configured entry limit.
                 victim = next(iter(self.results))
                 self.dirty.pop(victim, None)
+                self.cache_dropped += 1
             del self.results[victim]
             self.verified.discard(victim)
+
+    def _evict_oldest(self, db):
+        count = db.execute('SELECT COUNT(*) FROM analysis').fetchone()[0]
+        if count:
+            db.execute('DELETE FROM analysis WHERE path IN ('
+                       'SELECT path FROM analysis ORDER BY touched LIMIT ?)',
+                       (max(1, count // 2),))
 
     def flush(self, *, force=False):
         if self._connection is None: return
@@ -170,22 +215,62 @@ class AnalysisService:
         with self.lock:
             batch, self.dirty = self.dirty, {}
         if not batch: return
+        prepared = []
+        for key, value in batch.items():
+            try: raw = json.dumps(value, ensure_ascii=False)
+            except (TypeError, ValueError):
+                self.cache_dropped += 1
+                self.error = 'Invalid analysis metadata dropped'
+                continue
+            if len(raw.encode('utf-8')) > MAX_RECORD_BYTES:
+                self.cache_dropped += 1
+                self.error = 'Oversized analysis metadata dropped'
+            else:
+                prepared.append((key, raw, time.time()))
+        if not prepared:
+            self._next_flush = now + 60
+            return
         try:
             db = self._connection
             with db:
-                db.executemany('INSERT OR REPLACE INTO analysis(path,data,touched) VALUES(?,?,?)',
-                               [(key, json.dumps(value, ensure_ascii=False), time.time()) for key, value in batch.items()])
                 cutoff = time.time() - self.config['analysis_cache_retention_days'] * 86400
                 db.execute('DELETE FROM analysis WHERE touched < ?', (cutoff,))
+                db.execute('DELETE FROM analysis WHERE path IN (SELECT path FROM analysis ORDER BY touched DESC LIMIT -1 OFFSET ?)',
+                           (max(0, self.config['analysis_cache_entries'] - len(prepared)),))
+                pages = db.execute('PRAGMA page_count').fetchone()[0]
+                free = db.execute('PRAGMA freelist_count').fetchone()[0]
+                limit = db.execute('PRAGMA max_page_count').fetchone()[0]
+                if pages - free > limit * .75: self._evict_oldest(db)
+            insert = 'INSERT OR REPLACE INTO analysis(path,data,touched) VALUES(?,?,?)'
+            try:
+                with db: db.executemany(insert, prepared)
+            except sqlite3.Error as exc:
+                if getattr(exc, 'sqlite_errorcode', None) != sqlite3.SQLITE_FULL:
+                    raise
+                for row in prepared:
+                    for attempt in range(2):
+                        try:
+                            with db: db.execute(insert, row)
+                            break
+                        except sqlite3.Error as row_error:
+                            if getattr(row_error, 'sqlite_errorcode', None) != sqlite3.SQLITE_FULL:
+                                raise
+                            if attempt == 0:
+                                with db: self._evict_oldest(db)
+                            else:
+                                self.cache_dropped += 1
+                                self.error = 'Analysis cache record dropped at storage limit'
+            with db:
                 db.execute('DELETE FROM analysis WHERE path IN (SELECT path FROM analysis ORDER BY touched DESC LIMIT -1 OFFSET ?)',
                            (self.config['analysis_cache_entries'],))
                 db.execute('PRAGMA incremental_vacuum(32)')
             self._next_flush = now + 60
-            if self.database.exists() and self.database.stat().st_size > self.config['analysis_cache_max_bytes']:
-                self.error = 'Analysis cache size limit exceeded; new writes paused'
-                self._connection.close(); self._connection = None
         except (sqlite3.Error, OSError) as exc:
-            with self.lock: self.dirty.update(batch)
+            with self.lock:
+                for key, value in batch.items(): self.dirty.setdefault(key, value)
+                while len(self.dirty) > self.config['analysis_cache_entries']:
+                    self.dirty.pop(next(iter(self.dirty)))
+                    self.cache_dropped += 1
             self.error = f'Analysis cache write failed: {type(exc).__name__}'
             self._next_flush = now + 60
 
@@ -195,6 +280,7 @@ class AnalysisService:
                     'analysis_completed': self.completed, 'analysis_pending': len(self.pending),
                     'analysis_failures': len(self.failures), 'analysis_cache_hits': self.hits,
                     'analysis_cache_misses': self.misses, 'analysis_active': self.active,
+                    'analysis_cache_dropped': self.cache_dropped,
                     'analysis_error': self.error}
 
     def close(self):

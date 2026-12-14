@@ -64,27 +64,43 @@ def boundaries(log, duration):
 def run_tool(argv, cancel, timeout):
     """One cancellable child, argv only; hidden on Windows and never shell-expanded."""
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, creationflags=flags) as process:
-        deadline = time.monotonic() + timeout
-        try:
-            while True:
-                if cancel.is_set(): raise InterruptedError('Analysis cancelled')
-                if time.monotonic() >= deadline: raise TimeoutError('Analysis timed out')
-                try:
-                    out, err = process.communicate(timeout=.1)
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
-            if process.returncode:
-                raise ValueError('Audio analysis tool failed')
-            if len(out) + len(err) > 4_000_000:
-                raise ValueError('Analysis output too large')
-            return out.decode('utf-8', errors='replace'), err.decode('utf-8', errors='replace')
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.communicate()
+    process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, creationflags=flags)
+    deadline = time.monotonic() + timeout
+    chunks = [[], []]
+    size = 0
+    overflow = threading.Event()
+    guard = threading.Lock()
+
+    def drain(stream, output):
+        nonlocal size
+        while True:
+            chunk = stream.read(65536)
+            if not chunk: break
+            with guard:
+                size += len(chunk)
+                if size <= 4_000_000: output.append(chunk)
+                else: overflow.set()
+
+    readers = [threading.Thread(target=drain, args=(stream, output), daemon=True)
+               for stream, output in ((process.stdout, chunks[0]), (process.stderr, chunks[1]))]
+    for reader in readers: reader.start()
+    try:
+        while process.poll() is None or any(reader.is_alive() for reader in readers):
+            if cancel.is_set(): raise InterruptedError('Analysis cancelled')
+            if time.monotonic() >= deadline: raise TimeoutError('Analysis timed out')
+            if overflow.is_set(): raise ValueError('Analysis output too large')
+            time.sleep(.02)
+        if overflow.is_set(): raise ValueError('Analysis output too large')
+        if process.returncode: raise ValueError('Audio analysis tool failed')
+        return (b''.join(chunks[0]).decode('utf-8', errors='replace'),
+                b''.join(chunks[1]).decode('utf-8', errors='replace'))
+    finally:
+        if process.poll() is None: process.kill()
+        process.wait(timeout=5)
+        for reader in readers: reader.join(timeout=1)
+        process.stdout.close()
+        process.stderr.close()
 
 
 def analyze(path, *, parameters=None, ffmpeg='ffmpeg', ffprobe='ffprobe',
@@ -101,10 +117,14 @@ def analyze(path, *, parameters=None, ffmpeg='ffmpeg', ffprobe='ffprobe',
                          '-show_entries', 'stream=duration:stream_tags=title,artist:format=duration:format_tags=title,artist',
                          '-of', 'json', str(path)], cancel, timeout)
     metadata = json.loads(probe)
+    if not isinstance(metadata, dict): raise ValueError('Invalid probe document')
     streams = metadata.get('streams', [])
-    if not streams: raise ValueError('No audio stream')
+    if not isinstance(streams, list) or not streams or not isinstance(streams[0], dict):
+        raise ValueError('No valid audio stream')
     fmt = metadata.get('format', {})
-    duration = float(streams[0].get('duration', fmt.get('duration', 0)))
+    if not isinstance(fmt, dict): raise ValueError('Invalid format metadata')
+    try: duration = float(streams[0].get('duration', fmt.get('duration', 0)))
+    except (TypeError, ValueError) as exc: raise ValueError('Invalid duration') from exc
     if not math.isfinite(duration) or duration <= 0: raise ValueError('Invalid duration')
     filters = (f'silencedetect=noise={parameters.threshold_db}dB:d={parameters.minimum_silence},'
                'loudnorm=I=-16:TP=-1:LRA=11:print_format=json')
@@ -114,15 +134,21 @@ def analyze(path, *, parameters=None, ffmpeg='ffmpeg', ffprobe='ffprobe',
     reports = re.findall(r'\{[^{}]*"input_i"[^{}]*\}', log)
     if len(reports) != 1: raise ValueError('Missing loudness report')
     report = json.loads(reports[0])
-    loudness = {name: float(report[key]) for name, key in
-                [('lufs', 'input_i'), ('true_peak_dbtp', 'input_tp'), ('loudness_range', 'input_lra')]}
+    try:
+        loudness = {name: float(report[key]) for name, key in
+                    [('lufs', 'input_i'), ('true_peak_dbtp', 'input_tp'), ('loudness_range', 'input_lra')]}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError('Invalid loudness report') from exc
     # Silence and some very short clips yield -inf: never use those for gain/trim.
     if not all(math.isfinite(v) for v in loudness.values()):
         raise ValueError('Non-finite loudness measurements')
     leading, trailing = boundaries(log, duration)
     if identity(path, parameters) != before:
         raise ValueError('Audio changed during analysis')
-    tags = dict(fmt.get('tags', {}), **streams[0].get('tags', {}))
+    format_tags, stream_tags = fmt.get('tags', {}), streams[0].get('tags', {})
+    if not isinstance(format_tags, dict) or not isinstance(stream_tags, dict):
+        raise ValueError('Invalid media tags')
+    tags = dict(format_tags, **stream_tags)
     tags = {k.lower(): str(v) for k, v in tags.items()}
     return dict(before, **loudness, duration=duration, leading_silence=leading,
                 trailing_silence=trailing, title=tags.get('title', path.stem),

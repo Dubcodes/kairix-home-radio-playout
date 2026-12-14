@@ -20,7 +20,7 @@ from coordinator import Controller
 from operational import SCHEMA, Settings, parse_command
 from playout import RequiredSchedule
 from analysis_service import AnalysisService
-from playback_history import PlaybackHistory
+from playback_history import PlaybackHistory, export_database
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger('radio')
@@ -418,9 +418,8 @@ def main():
                         help='Export recorded history to CSV without starting playback')
     args = parser.parse_args()
     if args.export_history:
-        history = PlaybackHistory(Path(args.config).resolve().parent/'Data/history.sqlite')
-        try: history.export(args.export_history)
-        finally: history.close()
+        export_database(Path(args.config).resolve().parent/'Data/history.sqlite',
+                        args.export_history)
         return
     if args.check and args.simulate:
         parser.error('--check and --simulate are separate modes')

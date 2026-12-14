@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-dev — bounded metadata recovery (unreleased)
+- Read-only, formula-safe history export; old-row eviction allows new SQLite
+  records after page limits are reached. Oversized records are reported/dropped.
+- Bounded FFmpeg output capture and analysis failure index; malformed metadata
+  no longer risks terminating an analysis worker.
+
 ## v0.2.0-dev — playback path hardening (unreleased)
 - Removed synchronous path resolution from playback analysis lookups and VLC
   media creation; failed urgent checks invalidate ready analysis metadata.

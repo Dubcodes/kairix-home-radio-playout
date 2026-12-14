@@ -1,9 +1,10 @@
 from pathlib import Path
+import csv
 import sqlite3
 import tempfile
 import unittest
 
-from playback_history import PlaybackHistory
+from playback_history import PlaybackHistory, export_database
 from configuration import DEFAULTS
 from operational import Settings
 from rotation import Rotation
@@ -74,15 +75,36 @@ class HistoryTests(unittest.TestCase):
         finally:
             h.close()
 
-    def test_database_byte_ceiling_keeps_pending_on_full(self):
+    def test_oversized_row_is_dropped_without_poisoning_next_batch(self):
         h = self.open(max_bytes=100000)
         try:
             h.start('music', 'x' * 200000)
             h.finish('complete')
             h.flush(force=True)
-            self.assertEqual(h.snapshot()['history_pending'], 1)
-            self.assertIn('failed', h.snapshot()['history_error'])
+            self.assertEqual(h.snapshot()['history_pending'], 0)
+            self.assertEqual(h.snapshot()['history_dropped'], 1)
+            h.start('music', 'valid.mp3')
+            h.finish('complete')
+            h.flush(force=True)
+            self.assertEqual(h.db.execute('SELECT path FROM events').fetchone(), ('valid.mp3',))
             self.assertLessEqual(self.path.stat().st_size, 100000)
+        finally:
+            h.close()
+
+    def test_full_database_recovers_and_accepts_new_history(self):
+        h = self.open(max_bytes=100000, max_entries=1000)
+        try:
+            for batch in range(12):
+                for index in range(16):
+                    h.start('music', f'{batch}-{index}-' + 'x'*800)
+                    h.finish('complete')
+                h.flush(force=True)
+            h.start('music', 'newest.mp3')
+            h.finish('complete')
+            h.flush(force=True)
+            newest = h.db.execute('SELECT path FROM events ORDER BY id DESC LIMIT 1').fetchone()
+            self.assertEqual(newest, ('newest.mp3',))
+            self.assertFalse(h.pending)
         finally:
             h.close()
 
@@ -96,6 +118,24 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([(event['category'], event['outcome']) for event in h.pending],
                          [('show', 'requested'), ('show', 'accepted')])
         c.close()
+
+    def test_export_is_read_only_and_escapes_formula_metadata(self):
+        out = self.path.with_suffix('.csv')
+        with self.assertRaises(FileNotFoundError): export_database(self.path, out)
+        self.assertFalse(self.path.exists())
+        h = self.open()
+        h.start('music', '=bad.mp3', title='=SUM(1,2)', artist=' @external')
+        h.finish('complete')
+        h.close()
+        before = (self.path.read_bytes(), self.path.stat().st_mtime_ns)
+        export_database(self.path, out)
+        self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), before)
+        with out.open(newline='', encoding='utf-8') as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(rows[0]['title'], "'=SUM(1,2)")
+        self.assertEqual(rows[0]['artist'], "' @external")
+        self.assertEqual(rows[0]['path'], "'=bad.mp3")
+        with self.assertRaises(ValueError): export_database(self.path, self.path)
 
 
 if __name__ == '__main__': unittest.main()
