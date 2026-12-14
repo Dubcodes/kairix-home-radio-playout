@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-dev — milestone 3 analysis checkpoint (incomplete)
+- Added a read-only FFmpeg/FFprobe measurement adapter and synthetic integration
+  tests. The adapter is not yet connected to playback; normalisation, trimming,
+  cache persistence and live controls remain outstanding.
+
 ## v0.2.0-dev — milestone 2 (unreleased)
 - Central typed operational schema, explicit config/default/override precedence,
   five-second atomic debounced persistence, shutdown flush and corruption fallback.

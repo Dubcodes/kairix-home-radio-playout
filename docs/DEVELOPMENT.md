@@ -120,3 +120,24 @@ against the schema and all five YAML examples/workflows parsed. All tests used
 temporary files and fake audio/schedulers/brokers; scanner subprocess tests used
 synthetic empty media files and a deliberately sleeping child. No production
 broker, light display, transmitter or native playback was used.
+
+## Milestone 3 — analysis adapter checkpoint (incomplete)
+
+Starting baseline c627d7e: 72 tests, 71 passed and one symlink privilege skip.
+Added a read-only FFprobe/FFmpeg adapter in audio_analysis.py. FFprobe gathers
+duration/tags; one FFmpeg decode chains silencedetect and loudnorm, retaining only
+input measurements. Identity includes canonical path, size, mtime, schema and
+silence parameters. Changed files, failed tools and non-finite measurements are
+rejected. No gain, trimming or playback integration is enabled by this checkpoint.
+
+Four focused tests pass locally, including actual FFmpeg analysis of generated
+48 kHz tones: 20 dB relative loudness difference, approximately -6.02 dBTP at
+half-scale amplitude, and one-second leading/trailing silence. Source SHA256 hashes
+remain unchanged. Real child timeout/cancellation and missing-tool fallback are
+also tested. Native LibVLC playback was not exercised.
+
+Remaining milestone work: bounded background queue and RAM/SQLite persistence;
+streaming output limits (the adapter currently checks output size after capture);
+LibVLC gain capability investigation; conservative gain composition; optional
+boundary trimming and content-aware fades; operational/MQTT controls; full edge
+fixture coverage and native playback validation. Do not claim milestone 3 complete.
