@@ -172,3 +172,9 @@ recently completed music/advert paths when another candidate exists. Export is
 available with `python radio.py --export-history history.csv` while playback is
 stopped. Abrupt termination can lose up to one write batch. Show requests,
 disk-byte limits and crash recovery for an active event remain outstanding.
+
+Reliability checkpoint: application and watchdog logs now rotate with configurable
+five-MB files and five backups; `start.bat` backs off restart delays from five
+to sixty seconds. Status includes process uptime, last successful track and
+last completed library scan. Persistent restart counters and sleep/resume
+validation remain outstanding.

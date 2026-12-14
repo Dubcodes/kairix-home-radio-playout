@@ -20,6 +20,8 @@ class Controller:
         self.analysis = analysis
         self.history = history
         self.wall = wall
+        self.started_at = clock()
+        self.last_successful_playback_utc = None
         self.required = required or RequiredSchedule(self.settings, clock=clock, wall=wall)
         self.rotation = Rotation(cfg, libraries, self.settings, history)
         self.kind = self.track = self.fade_started = None
@@ -82,6 +84,7 @@ class Controller:
 
     def stop_audio(self, result='interrupted'):
         if self.track is not None:
+            if result == 'complete': self.last_successful_playback_utc = self.wall()
             if self.history: self.history.finish(result, result if result != 'complete' else '')
             if self.kind == 'required':
                 if result == 'complete' and self.required_intact:
@@ -339,6 +342,9 @@ class Controller:
                       'xschedule': 'ON' if self.online else 'OFF', 'xschedule_enabled': self.scheduler is not None,
                       **{k + '_count': count for k, count in counts.items()},
                       'library_diagnostics': list(self.rotation.libraries.diagnostics) if self.rotation.libraries else [],
+                      'library_last_scan_utc': self.rotation.libraries.last_scan_utc if self.rotation.libraries else None,
+                      'uptime_seconds': max(0, int(self.clock() - self.started_at)),
+                      'last_successful_playback_utc': self.last_successful_playback_utc,
                       'settings_error': self.settings.error, 'error': self.error,
                       'pending_show': self.pending, 'pending_categories': sorted(self.manual)})
         state.update(self.required.snapshot())

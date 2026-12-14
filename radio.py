@@ -49,9 +49,11 @@ def disable_quickedit():
 
 class Watchdog:
     # Independent of the controller and logging locks; capture all threads on a hang.
-    def __init__(self, path, timeout=60, before_exit=None):
+    def __init__(self, path, timeout=60, before_exit=None,
+                 max_bytes=5_000_000, backups=5):
         self.path, self.timeout = path, timeout
         self.before_exit = before_exit
+        self.max_bytes, self.backups = max_bytes, backups
         self.last = time.monotonic()
         self.stop = threading.Event()
         threading.Thread(target=self.run, daemon=True, name='radio-watchdog').start()
@@ -63,6 +65,7 @@ class Watchdog:
         while not self.stop.wait(2):
             if time.monotonic() - self.last >= self.timeout:
                 try:
+                    self.rotate()
                     with open(self.path, 'a', encoding='utf-8') as f:
                         f.write('\n' + time.strftime('%Y-%m-%d %H:%M:%S') + ' Main loop stalled; restarting (exit 75).\n')
                         f.flush()
@@ -72,6 +75,19 @@ class Watchdog:
                         try: self.before_exit()
                         except Exception: pass
                     os._exit(75)
+
+    def rotate(self):
+        path = Path(self.path)
+        if not path.exists() or path.stat().st_size < self.max_bytes: return
+        if self.backups == 0:
+            path.unlink()
+            return
+        for number in range(self.backups, 0, -1):
+            target = path.with_name(path.name + f'.{number}')
+            source = path if number == 1 else path.with_name(path.name + f'.{number - 1}')
+            if source.exists():
+                target.unlink(missing_ok=True)
+                source.replace(target)
 
 
 class Scheduler:
@@ -404,7 +420,7 @@ def main():
         return
     runtime_root = Path(args.config).resolve().parent
     log_name = 'radio-simulation.log' if args.simulate else 'radio.log'
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.StreamHandler(), RotatingFileHandler(runtime_root/log_name, maxBytes=2_000_000, backupCount=3, encoding='utf-8')])
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.StreamHandler(), RotatingFileHandler(runtime_root/log_name, maxBytes=cfg['log_max_bytes'], backupCount=cfg['log_backups'], encoding='utf-8')])
     disable_quickedit()
     commands = queue.Queue(maxsize=256)
     audio = Audio(cfg)
@@ -422,7 +438,9 @@ def main():
                if cfg['history_enabled'] and not args.simulate else None)
     controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings,
                             required=required, analysis=analysis, history=history)
-    watchdog = Watchdog(runtime_root/('watchdog-simulation.log' if args.simulate else 'watchdog.log'), before_exit=libraries.cancel)
+    watchdog = Watchdog(runtime_root/('watchdog-simulation.log' if args.simulate else 'watchdog.log'),
+                        before_exit=libraries.cancel, max_bytes=cfg['watchdog_max_bytes'],
+                        backups=cfg['watchdog_backups'])
     mqtt = None
     try:
         if cfg['mqtt']['enabled'] and not args.simulate:

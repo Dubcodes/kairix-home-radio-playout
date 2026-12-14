@@ -8,6 +8,11 @@
 - Optional SQLite event history with RAM buffering, sixty-second write batches,
   age and count pruning, CSV export and restart-aware recent-track avoidance.
 
+## v0.2.0-dev — recovery and diagnostics (unreleased)
+- Configurable rotating application/watchdog logs; Windows launcher increases
+  restart delay to sixty seconds. Status includes uptime, last successful track
+  and last library scan time.
+
 ## v0.2.0-dev — milestone 3B (unreleased)
 - Optional background analysis discovery with a bounded queue and one worker by
   default; current tracks receive priority when queue capacity permits.

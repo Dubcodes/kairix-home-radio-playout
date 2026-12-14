@@ -99,6 +99,7 @@ class LibraryIndex:
         self._lock = threading.Lock()
         self._files = {kind: () for kind in FOLDERS}
         self._diagnostics = ()
+        self.last_scan_utc = None
         self._stop = threading.Event()
         self._worker = threading.Thread(target=self._run, daemon=True, name='radio-library')
         self._worker.start()
@@ -128,6 +129,7 @@ class LibraryIndex:
             diagnostics.extend(f'{kind}: {message}' for message in result.diagnostics)
         with self._lock:
             self._diagnostics = tuple(diagnostics)
+            self.last_scan_utc = time.time()
         if self.analysis is not None:
             self.analysis.discover(self.snapshot())
 
