@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.0-dev — editor and operation hardening (unreleased)
+- The offline editor now uses explicit integer-field metadata, preserves
+  fractional operational settings, checks nulls, and imports JSON without
+  prototype-setting merges. Browser validation covers these cases.
+- Zero retained log backups now truncates the active log at its byte limit.
+- Successful track completion starts the next item without a fixed 200 ms
+  retry delay; failures retain backoff.
+- Local LibVLC callback testing with generated WAV/FLAC/MP3 established that
+  callback samples precede VLC's output volume stage. Final output gain and
+  clip boundaries remain unverified.
+
 ## v0.2.0-dev — ordinary persistence worker (unreleased)
 - A single bounded worker handles debounced settings and batched metadata writes
   without delaying the playback loop. Required completion stays synchronous.

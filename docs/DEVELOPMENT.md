@@ -261,3 +261,14 @@ xSchedule HTTP responses now have a one-MiB cap and a monotonic overall deadline
 in addition to the socket timeout. Calls remain synchronous; an individual
 native socket read can still delay one coordinator iteration by its timeout.
 Ambiguous handovers remain fail-closed.
+# Current hardening validation
+
+The isolated `native_audio_probe.py` uses generated WAV, FLAC and MP3, local
+LibVLC with callback audio output, and no physical audio device. Run it with a
+Python environment containing the pinned `python-vlc` binding plus FFmpeg and
+LibVLC. The callback samples did not vary with VLC volume at 100, 50 and 25;
+they are decoder samples, not a final-output measurement. Therefore positive
+gain, output true peak, audible fades and exact seek/trim boundaries still need
+an isolated post-volume capture before they can be claimed or enabled. The
+working attenuation-only and untrimmed playback paths remain in place.
+
