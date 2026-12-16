@@ -95,7 +95,8 @@ class RequiredSchedule:
 
     def fail(self, reason):
         self.error = reason
-        self.retry_at = self.clock() + 30
+        slack = self.values['required_max_seconds'] - self.age() - self.reserve() - self.values['fade_seconds']
+        self.retry_at = self.clock() + max(5, min(30, slack / 2))
 
     def completed(self):
         self.last_success = self.wall()

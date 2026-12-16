@@ -90,6 +90,15 @@ class PlayoutTests(unittest.TestCase):
         self.assertEqual(scheduler.calls, 0)
         self.assertFalse(self.c.pending)
 
+    def test_retry_leaves_time_for_fade_and_completion(self):
+        self.enable(required_on_start=False)
+        self.clock.t += 95
+        self.required.fail('failed clip')
+        self.assertEqual(self.required.retry_at - self.clock(), 8.5)
+        self.clock.t += 31
+        self.required.fail('still unavailable')
+        self.assertEqual(self.required.retry_at - self.clock(), 5)
+
     def test_duration_formats(self):
         from playout import show_duration
         from radio import SimScheduler
