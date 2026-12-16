@@ -23,9 +23,13 @@ class Rotation:
         self.counts = {k: len(v) for k, v in libraries.items()}
         return libraries
 
-    def choose(self, kind, libraries=None):
+    def choose(self, kind, libraries=None, *, eligible=None):
         files = (self.snapshot() if libraries is None else libraries)[kind]
         self.used[kind].intersection_update(files)
+        if eligible:
+            files = [path for path in files if eligible(path)]
+            if not files:
+                return None
         candidates = [p for p in files if p not in self.used[kind]]
         if not candidates:
             self.used[kind].clear()
@@ -44,7 +48,7 @@ class Rotation:
         self.last[kind] = chosen
         return chosen
 
-    def next(self):
+    def next(self, advert_ok=None):
         libraries = self.snapshot()
         if self.settings:
             values = self.settings.values
@@ -63,7 +67,11 @@ class Rotation:
                 self.remaining = random.randint(minimum, maximum)
             files = libraries[k]
             if files and self.remaining > 0:
-                chosen = self.choose(k, libraries)
+                chosen = self.choose(k, libraries, eligible=advert_ok if k == 'advert' else None)
+                if chosen is None:
+                    self.remaining = 0
+                    self.kind = 'music'
+                    continue
                 self.remaining -= 1
                 if self.remaining == 0:
                     self.kind = 'advert' if k == 'music' else 'music'

@@ -156,6 +156,14 @@ class Scheduler:
         options = [s for s in steps if s['name'] != self.last] or steps
         return random.choice(options)
 
+    def refresh(self, step):
+        matches = [s for s in self.steps() if s['name'] == step['name']]
+        exact = [s for s in matches if str(s.get('id')) == str(step.get('id'))]
+        choices = exact or matches
+        if len(choices) != 1 or choices[0].get('id') is None:
+            raise RuntimeError('Selected sequence missing or ambiguous')
+        return choices[0]
+
     def start(self, step):
         # IDs are read fresh; using them avoids comma-delimited name problems.
         playlist = next((p for p in self.playlists() if p['name'].casefold() == self.playlist.casefold()), None)
@@ -174,7 +182,7 @@ class SimScheduler:
     def __init__(self): self.until = 0
     def status(self):
         return {'status': 'playing', 'step': 'Simulated 10-second show'} if time.monotonic() < self.until else {'status': 'idle'}
-    def select(self): return {'name': 'Simulated 10-second show', 'id': '1'}
+    def select(self): return {'name': 'Simulated 10-second show', 'id': '1', 'duration_seconds': 10}
     def start(self, step): self.until = time.monotonic() + 10
 
 

@@ -60,6 +60,46 @@ class PlayoutTests(unittest.TestCase):
         self.audio.result = 'complete'
         self.tick(.1)
 
+    def test_measured_budget_filters_spoken_clips(self):
+        from unittest.mock import Mock
+        self.enable(required_on_start=False, special_enabled=True)
+        self.c.analysis = Mock()
+        self.c.analysis.lookup_ready.side_effect = lambda p: {'duration': 15 if p.parent.name == 'required' else 30}
+        self.c.command('play_special')
+        self.tick(80)
+        self.assertEqual(self.required.reserve(), 17)
+        self.assertEqual(self.c.kind, 'music')
+        self.finish()
+        self.assertEqual(self.c.kind, 'music')
+
+    def test_show_selection_survives_required_and_refreshes(self):
+        from unittest.mock import Mock
+        scheduler = self.c.scheduler = FakeScheduler()
+        scheduler.select = Mock(return_value={'name':'a','id':1,'lengthms':'40000'})
+        scheduler.refresh = Mock(side_effect=lambda step: dict(step, id=2))
+        self.enable(required_on_start=False)
+        self.tick(80)
+        self.c.command('play_show')
+        self.tick()
+        self.tick(1)
+        self.tick()
+        self.assertEqual(self.c.kind, 'required')
+        scheduler.refresh.side_effect = ValueError('sequence removed')
+        self.finish()
+        scheduler.select.assert_called_once()
+        self.assertEqual(scheduler.calls, 0)
+        self.assertFalse(self.c.pending)
+
+    def test_duration_formats(self):
+        from playout import show_duration
+        from radio import SimScheduler
+        for step in ({'lengthms':'158450','length':'0:10'}, {'lengthms':158450},
+                     {'length':'2:38.450'}, {'length':'00:02:38.45'}):
+            self.assertAlmostEqual(show_duration(step, 999), 158.45)
+        self.assertEqual(show_duration(SimScheduler().select(), 999), 10)
+        for bad in (True, None, -1, float('inf'), 'nan', '1:60', '2:99:00', '24:00:01', '0:00', '1e5', 999999999):
+            self.assertEqual(show_duration({'lengthms':bad,'length':bad}, 999), 999)
+
     def test_start_complete_persist_restart_and_no_extra_writes(self):
         self.enable()
         self.tick()

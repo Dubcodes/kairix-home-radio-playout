@@ -4,7 +4,7 @@ import logging
 import time
 
 from operational import SCHEMA, Settings, parse_command
-from playout import RequiredSchedule, show_duration
+from playout import RequiredSchedule, show_duration, valid_duration
 from rotation import Rotation
 from audio_gain import effective_volume, track_gain_db
 
@@ -29,6 +29,9 @@ class Controller:
         self.return_started = None
         self.resume_fade = False
         self.pending = False
+        self.show_step = None
+        self.reserve_at = 0
+        self.planning_warning = ''
         self.manual = set()
         self.show_hold_until = self.cooldown_until = 0
         self.busy = self.online = False
@@ -153,6 +156,7 @@ class Controller:
                 if cmd == 'viewer_show' and not self.auto_shows: return
                 if not self.enabled or self.pending or self.busy or not self.online or self.status.get('status') != 'idle': return
                 if cmd == 'viewer_show' and self.clock() < self.cooldown_until: return
+                self.show_step = None
                 self.pending = True
                 if self.history: self.history.record_event('show', '', 'requested', cmd)
                 LOG.info('Show requested (%s)', cmd)
@@ -185,7 +189,13 @@ class Controller:
 
     def start_show(self, now):
         try:
-            step = self.scheduler.select()
+            if self.show_step is None:
+                self.show_step = self.scheduler.select()
+            step = self.show_step
+            if hasattr(self.scheduler, 'refresh'):
+                step = self.scheduler.refresh(step)
+                self.show_step = step
+            self.update_reserve(force=True)
         except Exception as exc:
             if self.history: self.history.record_event('show', '', 'failed', type(exc).__name__)
             self.pending = False
@@ -261,11 +271,36 @@ class Controller:
         self.error = ''
         LOG.info('Playing %s: %s', kind, path.name)
 
+    def duration(self, path):
+        result = self.analysis.lookup_ready(path) if self.analysis else None
+        value = (result or {}).get('duration')
+        return value if valid_duration(value) else None
+
+    def update_reserve(self, force=False):
+        if not self.values['required_enabled'] or not self.analysis:
+            return
+        if force or self.clock() >= self.reserve_at:
+            paths = self.rotation.snapshot()['required']
+            measured = max((self.duration(p) or 0 for p in paths), default=0)
+            # An impossible clip must not cause back-to-back required plays.
+            if measured + self.values['required_margin_seconds'] + self.values['fade_seconds'] >= self.values['required_max_seconds']:
+                self.planning_warning = 'Required clip exceeds interval budget'
+                self.required.measured_reserve = 0
+            else:
+                self.required.measured_reserve = measured
+                self.planning_warning = ''
+            self.reserve_at = self.clock() + 5
+
+    def speech_fits(self, path):
+        duration = self.duration(path) or self.values['required_reserve_seconds']
+        return self.required.fits(duration)
+
     def play_category(self, kind):
         if kind == 'required' and round(self.volume * self.values['required_volume'] / 100) <= 0:
             self.required.fail('Required playout is muted; waiting for a positive volume')
             return False
-        path = self.rotation.choose(kind)
+        eligible = self.speech_fits if kind != 'required' and self.values['required_enabled'] else None
+        path = self.rotation.choose(kind, eligible=eligible)
         if path is None:
             if kind == 'required': self.required.fail('Required library unavailable or empty')
             else: self.category_retry[kind] = self.clock() + 30
@@ -303,12 +338,16 @@ class Controller:
             if outcome is not None:
                 self.stop_audio(outcome)
                 self.retry_at = now if outcome == 'complete' else now + .2
+        self.update_reserve()
         lead = self.values['fade_seconds'] if self.kind == 'music' else 0
         required_wanted = self.values['required_enabled'] and (self.required.due() or 'required' in self.manual or not self.required.fits(lead))
         can_required = required_wanted and now >= self.required.retry_at
         if self.track is not None:
             pos, length = self.audio.position()
             remaining = max(0, length - pos) / 1000 if length > 0 else None
+            if remaining is None and self.analysis:
+                duration = self.duration(self.track)
+                if duration: remaining = max(0, duration - pos / 1000)
             if self.kind == 'music' and can_required and ('required' in self.manual or self.required.interrupt_music(remaining)):
                 if not self.fade_out(now): return
             elif self.pending and not required_wanted:
@@ -334,7 +373,7 @@ class Controller:
             if self.values[kind + '_enabled'] and (kind in self.manual or periodic) and now >= self.category_retry[kind]:
                 if self.play_category(kind): return
         try:
-            selection = self.rotation.next()
+            selection = self.rotation.next(self.speech_fits if self.values['required_enabled'] else None)
             if selection is None:
                 self.error = 'No playable files in enabled rotation categories'
                 self.retry_at = now + 5
@@ -369,6 +408,8 @@ class Controller:
                       'uptime_seconds': max(0, int(self.clock() - self.started_at)),
                       'last_successful_playback_utc': self.last_successful_playback_utc,
                       'settings_error': self.settings.error, 'error': self.error,
+                      'planning_warning': self.planning_warning,
+                      'required_budget_seconds': self.required.reserve(),
                       'pending_show': self.pending, 'pending_categories': sorted(self.manual)})
         state.update(self.required.snapshot())
         if self.analysis is not None: state.update(self.analysis.snapshot())

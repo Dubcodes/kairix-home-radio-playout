@@ -1,6 +1,7 @@
 """Deadline policy and completion records, independent of audio and integrations."""
 from datetime import datetime, timezone
 import math
+import re
 from pathlib import Path
 import time
 
@@ -24,6 +25,7 @@ class RequiredSchedule:
         self.path = Path(path) if path is not None else None
         self.last_success = None
         self.anchor = None
+        self.measured_reserve = 0
         self.prompt = False
         self.error = ''
         self.uncertain = False
@@ -79,7 +81,7 @@ class RequiredSchedule:
         return self.values['required_enabled'] and (self.prompt or self.uncertain or self.age() >= self.values['required_target_seconds'])
 
     def reserve(self):
-        return self.values['required_reserve_seconds'] + self.values['required_margin_seconds']
+        return max(self.measured_reserve, self.values['required_reserve_seconds']) + self.values['required_margin_seconds']
 
     def fits(self, duration):
         return not self.values['required_enabled'] or self.age() + max(0, duration) + self.reserve() < self.values['required_max_seconds']
@@ -140,17 +142,26 @@ class RequiredSchedule:
         }
 
 
+def valid_duration(value):
+    return type(value) in (int, float) and 0 < value <= 86400 and math.isfinite(value)
+
+
 def show_duration(step, fallback):
-    """Explicit adapter seconds or an unambiguous HH:MM:SS length; otherwise budget."""
-    value = step.get('duration_seconds')
-    if type(value) in (float, int) and math.isfinite(value) and value > 0:
-        return value
+    """Prefer xSchedule milliseconds. Limit a single sequence to one day."""
+    ms = step.get('lengthms')
+    if isinstance(ms, str) and re.fullmatch(r'[0-9]{1,8}(?:[.][0-9]{1,6})?', ms):
+        ms = float(ms)
+    if type(ms) in (int, float) and 0 < ms <= 86400000:
+        return ms / 1000
+    seconds = step.get('duration_seconds')
+    if valid_duration(seconds):
+        return seconds
     length = step.get('length')
     if isinstance(length, str):
-        try:
-            hours, minutes, seconds = map(float, length.split(':'))
-            if all(math.isfinite(v) for v in (hours, minutes, seconds)) and hours >= 0 and 0 <= minutes < 60 and 0 <= seconds < 60:
-                return hours * 3600 + minutes * 60 + seconds
-        except ValueError:
-            pass
+        match = re.fullmatch(r'(?:(?:([0-9]{1,2}):([0-5][0-9]))|([0-9]{1,4})):([0-5][0-9](?:[.][0-9]{1,9})?)', length)
+        if match:
+            hours, minutes, total_minutes, seconds = match.groups()
+            value = int(hours or 0)*3600 + int(minutes or total_minutes)*60 + float(seconds)
+            if valid_duration(value):
+                return value
     return fallback
