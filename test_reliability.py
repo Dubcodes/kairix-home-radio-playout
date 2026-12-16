@@ -10,6 +10,24 @@ from test_radio import Clock, FakeAudio
 
 
 class ReliabilityTests(unittest.TestCase):
+    def test_partial_startup_unwinds_and_classifies_failures(self):
+        from unittest.mock import patch
+        from radio import main
+        with tempfile.TemporaryDirectory() as root:
+            cfg = Path(root)/'config.json'
+            cfg.write_text('{}')
+            for failure, code in [(ImportError(), 2), (TimeoutError(), 75)]:
+                with patch('sys.argv', ['radio.py', '--config', str(cfg)]), \
+                     patch('radio.Audio') as audio, patch('radio.disable_quickedit'), \
+                     patch('radio.LibraryIndex', side_effect=failure), \
+                     patch('radio.Watchdog') as watchdog, patch('radio.logging.basicConfig'), \
+                     self.assertLogs('radio'), self.assertRaises(SystemExit) as result:
+                    main()
+                self.assertEqual(result.exception.code, code)
+                audio.return_value.close.assert_called_once()
+                watchdog.return_value.stop.set.assert_called_once()
+
+
     def test_zero_log_backups_still_bounds_file(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root)/'radio.log'

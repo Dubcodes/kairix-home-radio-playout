@@ -1,5 +1,6 @@
 """Kairix Home Radio Playout v0.2.0-dev — single-owner playback coordinator."""
 import argparse
+from contextlib import ExitStack
 import faulthandler
 import json
 import logging
@@ -80,6 +81,13 @@ class Watchdog:
     def run(self):
         while not self.stop.wait(2):
             if time.monotonic() - self.last >= self.timeout:
+                # A wedged filesystem must not disable the watchdog.
+                guard = threading.Timer(4, os._exit, args=(75,))
+                guard.daemon = True
+                guard.start()
+                if self.before_exit is not None:
+                    try: self.before_exit()
+                    except Exception: pass
                 try:
                     self.rotate()
                     with open(self.path, 'a', encoding='utf-8') as f:
@@ -87,9 +95,6 @@ class Watchdog:
                         f.flush()
                         faulthandler.dump_traceback(file=f, all_threads=True)
                 finally:
-                    if self.before_exit is not None:
-                        try: self.before_exit()
-                        except Exception: pass
                     os._exit(75)
 
     def rotate(self):
@@ -193,7 +198,13 @@ class Audio:
         self.instance = vlc.Instance('--no-video', '--quiet')
         if not self.instance:
             raise RuntimeError('Could not create LibVLC instance')
-        self.player = self.instance.media_player_new()
+        try:
+            self.player = self.instance.media_player_new()
+            if not self.player:
+                raise RuntimeError('Could not create LibVLC media player')
+        except BaseException:
+            self.instance.release()
+            raise
         self.media = None
         self.device = cfg.get('audio_device_id', '')
         self.started = 0
@@ -468,7 +479,10 @@ def main():
         return
     if args.check and args.simulate:
         parser.error('--check and --simulate are separate modes')
-    cfg = load_config(args.config, migrate=not (args.check or args.simulate), create_folders=not args.check)
+    try:
+        cfg = load_config(args.config, migrate=not (args.check or args.simulate), create_folders=not args.check)
+    except (ValueError, OSError, TypeError) as exc:
+        parser.error(f'Check config.json and directory permissions ({exc})')
     scheduler = SimScheduler() if args.simulate else (Scheduler(cfg['xschedule']) if cfg['xschedule']['enabled'] else None)
     if args.check:
         for kind in FOLDERS:
@@ -484,41 +498,74 @@ def main():
         return
     runtime_root = Path(args.config).resolve().parent
     log_name = 'radio-simulation.log' if args.simulate else 'radio.log'
-    file_handler = BoundedFileHandler(runtime_root/log_name, maxBytes=cfg['log_max_bytes'], backupCount=cfg['log_backups'], encoding='utf-8')
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.StreamHandler(), file_handler])
-    disable_quickedit()
-    commands = queue.Queue(maxsize=256)
-    audio = Audio(cfg)
-    analysis = AnalysisService(cfg, runtime_root/'Data/analysis.sqlite') if cfg['analysis_enabled'] and not args.simulate else None
-    libraries = LibraryIndex(cfg, isolated=True, analysis=analysis)
-    # Simulation is memory-only and never imports production operational records.
-    data = runtime_root / 'Data'
-    settings = Settings(cfg, None if args.simulate else data/'settings.json',
-                        legacy=None if args.simulate else runtime_root/'radio-recovery.json')
-    required = RequiredSchedule(settings, None if args.simulate else data/'required.json')
-    history = (PlaybackHistory(data/'history.sqlite',
-                               max_entries=cfg['history_max_entries'],
-                               retention_days=cfg['history_retention_days'],
-                               recent_limit=cfg['history_recent_limit'],
-                               max_bytes=cfg['history_max_bytes'])
-               if cfg['history_enabled'] and not args.simulate else None)
-    controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings,
-                            required=required, analysis=analysis, history=history)
-    writer = PeriodicWriter(settings, analysis, history) if not args.simulate else None
-    watchdog = Watchdog(runtime_root/('watchdog-simulation.log' if args.simulate else 'watchdog.log'),
-                        before_exit=libraries.cancel, max_bytes=cfg['watchdog_max_bytes'],
-                        backups=cfg['watchdog_backups'])
-    mqtt = None
+    analysis = libraries = writer = None
+    writable = True
+
+    def cancel_children():
+        if analysis: analysis.cancel.set()
+        if libraries: libraries.cancel()
+
+    def close_store(store):
+        if writable: store.close()
+
+    def save_settings():
+        if writable: settings.flush(force=True)
+
+    def stop_writer():
+        nonlocal writable
+        if writer:
+            writable = writer.close()
+            if not writable and analysis: analysis.cancel.set()
+
+    stack = ExitStack()
+    running = False
     try:
+        watchdog = Watchdog(runtime_root/('watchdog-simulation.log' if args.simulate else 'watchdog.log'),
+                            before_exit=cancel_children, max_bytes=cfg['watchdog_max_bytes'],
+                            backups=cfg['watchdog_backups'])
+        stack.callback(watchdog.stop.set)
+        file_handler = BoundedFileHandler(runtime_root/log_name, maxBytes=cfg['log_max_bytes'], backupCount=cfg['log_backups'], encoding='utf-8')
+        logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.StreamHandler(), file_handler])
+        stack.callback(file_handler.close)
+        stack.callback(logging.getLogger().removeHandler, file_handler)
+        disable_quickedit()
+        commands = queue.Queue(maxsize=256)
+        audio = Audio(cfg)
+        stack.callback(audio.close)
+        analysis = AnalysisService(cfg, runtime_root/'Data/analysis.sqlite') if cfg['analysis_enabled'] and not args.simulate else None
+        if analysis: stack.callback(close_store, analysis)
+        libraries = LibraryIndex(cfg, isolated=True, analysis=analysis)
+        stack.callback(libraries.close)
+        # Simulation is memory-only and never imports production operational records.
+        data = runtime_root / 'Data'
+        settings = Settings(cfg, None if args.simulate else data/'settings.json',
+                            legacy=None if args.simulate else runtime_root/'radio-recovery.json')
+        required = RequiredSchedule(settings, None if args.simulate else data/'required.json')
+        history = (PlaybackHistory(data/'history.sqlite',
+                                   max_entries=cfg['history_max_entries'],
+                                   retention_days=cfg['history_retention_days'],
+                                   recent_limit=cfg['history_recent_limit'],
+                                   max_bytes=cfg['history_max_bytes'])
+                   if cfg['history_enabled'] and not args.simulate else None)
+        if history: stack.callback(close_store, history)
+        stack.callback(save_settings)
+        controller = Controller(cfg, audio, scheduler, libraries=libraries, settings=settings,
+                                required=required, analysis=analysis, history=history)
+        writer = PeriodicWriter(settings, analysis, history) if not args.simulate else None
+        stack.callback(stop_writer)
+        stack.callback(controller.close, flush_settings=False)
+        mqtt = None
         if cfg['mqtt']['enabled'] and not args.simulate:
             try:
                 mqtt = MQTT(cfg['mqtt'], commands, scheduler_enabled=scheduler is not None)
+                stack.callback(mqtt.close)
             except Exception:
                 LOG.exception('MQTT unavailable; continuing local radio playback')
         threading.Thread(target=console, args=(commands,), daemon=True).start()
         show_commands = ' | play_show | viewer_show | auto_shows ON/OFF' if scheduler is not None else ''
         print('Commands: start | stop | skip' + show_commands + ' | play_advert | play_special | play_required | volume 70 | settings <JSON> | status | quit')
         if args.simulate: print('SIMULATION: no real xSchedule commands or MQTT; audio is real.')
+        running = True
         last_publish = 0
         while True:
             watchdog.beat()
@@ -540,27 +587,14 @@ def main():
             time.sleep(0.05)
     except KeyboardInterrupt:
         pass
-    except Exception:
+    except Exception as exc:
+        if not running and not isinstance(exc, TimeoutError) and isinstance(exc, (ImportError, RuntimeError, OSError, ValueError)):
+            LOG.exception('Startup failed. Check setup.bat, VLC architecture and writable storage')
+            raise SystemExit(2)
         LOG.exception('Radio controller failed')
         raise SystemExit(75)
     finally:
-        try:
-            controller.close(flush_settings=False)
-            audio.close()
-            if mqtt: mqtt.close()
-        finally:
-            libraries.close()
-            writer_stopped = writer.close() if writer else True
-            if writer_stopped:
-                settings.flush(force=True)
-                if analysis: analysis.close()
-                if history: history.close()
-            elif analysis:
-                # Never close a SQLite connection still owned by a blocked writer.
-                analysis.cancel.set()
-            watchdog.stop.set()
-            logging.getLogger().removeHandler(file_handler)
-            file_handler.close()
+        stack.close()
 
 
 if __name__ == '__main__':
