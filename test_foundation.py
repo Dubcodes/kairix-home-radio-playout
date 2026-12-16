@@ -300,7 +300,7 @@ class StandaloneTests(TemporaryProject):
                 patch('radio.LibraryIndex', return_value=index), \
                 patch('radio.MQTT', side_effect=ImportError('MQTT dependency missing')), \
                 patch('radio.Watchdog'), patch('radio.threading.Thread'), \
-                patch('radio.queue.Queue', return_value=commands), \
+                patch('radio.CommandQueue', return_value=commands), \
                 patch('radio.Controller.tick', tick), patch('radio.time.sleep'), \
                 patch('radio.logging.basicConfig'), patch('radio.BoundedFileHandler'), \
                 patch('radio.urlopen', side_effect=AssertionError('No network')), \
@@ -325,7 +325,7 @@ class MQTTCompatibilityTests(unittest.TestCase):
     def test_existing_discovery_ids_topics_and_disabled_show_cleanup(self):
         mqtt = self.mqtt(True)
         mqtt.discover()
-        configs = {call.args[0]: json.loads(call.args[1]) for call in mqtt.client.publish.call_args_list}
+        configs = {call.args[0]: json.loads(call.args[1]) for call in mqtt.client.publish.call_args_list if call.args[1]}
         for component, key in [('sensor', k) for k in ('mode', 'track', 'category', 'music_count', 'advert_count', 'error')] + [('binary_sensor', 'xschedule'), ('switch', 'enabled'), ('switch', 'auto_shows'), ('number', 'volume'), ('button', 'play_show'), ('button', 'skip')]:
             self.assertIn(f'homeassistant/{component}/christmas_radio/{key}/config', configs)
         volume = configs['homeassistant/number/christmas_radio/volume/config']
@@ -351,13 +351,20 @@ class MQTTCompatibilityTests(unittest.TestCase):
         mqtt = self.mqtt(False)
         mqtt.tokens = 0
         mqtt.token_at = __import__('time').monotonic()
-        mqtt.commands = queue.Queue(maxsize=2)
+        from radio import CommandQueue
+        mqtt.commands = CommandQueue(maxsize=2)
         mqtt.commands.put_nowait(('start', None))
         mqtt.commands.put_nowait(('skip', None))
         mqtt.on_message(None, None, Mock(topic='christmas/radio/command',
                                         payload=b'stop', retain=False))
         self.assertEqual([mqtt.commands.get_nowait()[0] for _ in range(2)],
-                         ['skip', 'stop'])
+                         ['stop', 'skip'])
+        mqtt.commands.put_nowait(('settings', {'enabled': True}))
+        mqtt.commands.put_nowait(('enabled', True))
+        mqtt.on_message(None, None, Mock(topic='christmas/radio/set/enabled',
+                                        payload=b'OFF', retain=False))
+        self.assertEqual(mqtt.commands.get_nowait(), ('stop', None))
+        self.assertTrue(mqtt.commands.empty())
 
 
 if __name__ == '__main__':

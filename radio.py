@@ -310,6 +310,23 @@ class Audio:
         self.instance.release()
 
 
+class CommandQueue(queue.Queue):
+    """A Stop invalidates older playback requests, even at capacity."""
+    def put_nowait(self, item):
+        if item[0] != 'stop' and item[:2] != ('enabled', False):
+            return super().put_nowait(item)
+        with self.not_full:
+            keep = [cmd for cmd in self.queue if cmd[0] not in
+                    ('stop', 'start', 'enabled', 'reset_settings', 'settings')]
+            if self.maxsize and len(keep) >= self.maxsize:
+                keep.pop()
+            self.unfinished_tasks += 1 + len(keep) - len(self.queue)
+            self.queue.clear()
+            self.queue.append(('stop', None))
+            self.queue.extend(keep)
+            self.not_empty.notify()
+
+
 class MQTT:
     def __init__(self, cfg, commands, scheduler_enabled=True):
         import paho.mqtt.client as mqtt
@@ -322,6 +339,7 @@ class MQTT:
         self.last_snapshot = None
         self.last_publish = 0
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.uid)
+        self.client.max_queued_messages_set(256)
         if cfg.get('username'): self.client.username_pw_set(cfg['username'], cfg.get('password', ''))
         if cfg.get('tls'): self.client.tls_set()
         self.client.will_set(self.base + '/availability', 'offline', qos=1, retain=True)
@@ -336,6 +354,7 @@ class MQTT:
             LOG.warning('MQTT connection refused: %s', reason_code); return
         client.subscribe(self.base + '/command', qos=1)
         client.subscribe(self.base + '/set/+', qos=1)
+        self.rediscover_at = 0
         client.subscribe('homeassistant/status')
         self.discover()
         self.last_snapshot = None
@@ -347,11 +366,14 @@ class MQTT:
         try: value = msg.payload.decode().strip()
         except UnicodeError: return
         if msg.topic == 'homeassistant/status':
-            if value == 'online': self.discover()
+            if value == 'online' and time.monotonic() >= getattr(self, 'rediscover_at', 0):
+                self.rediscover_at = time.monotonic() + 5
+                self.discover()
             return
         if msg.retain: return  # never execute old retained commands
         now = time.monotonic()
-        urgent_stop = msg.topic == self.base + '/command' and value == 'stop'
+        urgent_stop = ((msg.topic == self.base + '/command' and value == 'stop') or
+                       (msg.topic == self.base + '/set/enabled' and value == 'OFF'))
         self.tokens = min(40, getattr(self, 'tokens', 40) + max(0, now - getattr(self, 'token_at', now)) * 20)
         self.token_at = now
         if not urgent_stop:
@@ -376,14 +398,7 @@ class MQTT:
         if command:
             try: self.commands.put_nowait(command)
             except queue.Full:
-                if urgent_stop:
-                    # Preserve Stop under a command burst; the bounded main-loop
-                    # reader will reach it after the existing queued commands.
-                    try:
-                        self.commands.get_nowait()
-                        self.commands.put_nowait(command)
-                    except (queue.Empty, queue.Full):
-                        pass
+                self.dropped = getattr(self, 'dropped', 0) + 1
 
     def discover(self):
         common = {'availability_topic': self.base + '/availability', 'device': {'identifiers': [self.uid], 'name': getattr(self, 'cfg', {}).get('station_name', 'Christmas Radio'), 'manufacturer': 'Kairix', 'model': 'Radio Controller', 'sw_version': '0.2.0-dev'}}
@@ -415,6 +430,9 @@ class MQTT:
                 self.client.publish(f'homeassistant/{component}/{self.uid}/{key}/config', '', qos=1, retain=True)
         show_settings = {'auto_shows', 'show_cooldown_seconds', 'return_fade_seconds', 'unknown_show_seconds', 'finish_advert'}
         for key, (default, low, high, name) in SCHEMA.items():
+            if key == 'normalization_max_boost_db':
+                self.client.publish(f'homeassistant/number/{self.uid}/{key}/config', '', qos=1, retain=True)
+                continue
             if key in show_settings and not self.scheduler_enabled:
                 if key not in ('auto_shows',):
                     component = 'switch' if low is None else 'number'
@@ -529,7 +547,7 @@ def main():
         stack.callback(file_handler.close)
         stack.callback(logging.getLogger().removeHandler, file_handler)
         disable_quickedit()
-        commands = queue.Queue(maxsize=256)
+        commands = CommandQueue(maxsize=256)
         audio = Audio(cfg)
         stack.callback(audio.close)
         analysis = AnalysisService(cfg, runtime_root/'Data/analysis.sqlite') if cfg['analysis_enabled'] and not args.simulate else None
