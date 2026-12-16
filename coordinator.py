@@ -25,8 +25,7 @@ class Controller:
         self.required = required or RequiredSchedule(self.settings, clock=clock, wall=wall)
         self.rotation = Rotation(cfg, libraries, self.settings, history)
         self.kind = self.track = self.fade_started = None
-        self.music_started = None
-        self.return_started = None
+        self.envelope = 1.0
         self.resume_fade = False
         self.pending = False
         self.show_step = None
@@ -67,24 +66,16 @@ class Controller:
     def apply_volume(self):
         now = self.clock()
         envelope = 1.0
+        if self.kind == 'music' and (self.attack or self.release):
+            pos, length = self.audio.position()
+            if self.attack:
+                envelope = min(1, max(0, pos) / (1000 * self.attack))
+            if self.release and length > 0:
+                envelope = min(envelope, max(0, length - pos) / (1000 * self.release))
         if self.fade_started is not None:
-            duration = self.values['fade_seconds']
-            envelope = max(0, 1 - (now - self.fade_started) / duration) if duration else 0
-        elif self.return_started is not None:
-            duration = self.values['return_fade_seconds']
-            fraction = min(1, (now - self.return_started) / duration) if duration else 1
-            envelope = fraction
-            if fraction >= 1:
-                self.return_started = None
-        elif self.kind == 'music':
-            start_duration = self.values['music_fade_in_seconds']
-            if start_duration and self.music_started is not None:
-                envelope = min(envelope, max(0, min(1, (now - self.music_started) / start_duration)))
-            end_duration = self.values['music_fade_out_seconds']
-            if end_duration and self.track is not None:
-                pos, length = self.audio.position()
-                if length > 0:
-                    envelope = min(envelope, max(0, min(1, (length - pos) / (end_duration * 1000))))
+            fraction = max(0, 1 - (now - self.fade_started) / self.fade_duration) if self.fade_duration else 0
+            envelope = min(envelope, self.fade_origin * fraction, self.envelope)
+        self.envelope = envelope
         level = effective_volume(self.volume,
                                  self.values.get((self.kind or 'music') + '_volume', 100),
                                  self.track_gain, envelope)
@@ -109,8 +100,7 @@ class Controller:
             if self.kind == 'special':
                 self.special_at = self.clock() + self.values['special_interval_seconds']
             self.audio.stop()
-        self.kind = self.track = self.fade_started = self.return_started = None
-        self.music_started = None
+        self.kind = self.track = self.fade_started = None
         self.track_gain = 0.0
 
     def apply_settings(self, changes):
@@ -231,9 +221,11 @@ class Controller:
     def fade_out(self, now):
         if self.fade_started is None:
             self.fade_started = now
+            self.fade_duration = self.values['fade_seconds']
+            self.fade_origin = self.envelope
         self.apply_volume()
         self.mode = 'fading'
-        if now - self.fade_started < self.values['fade_seconds']:
+        if now - self.fade_started < self.fade_duration:
             return False
         self.stop_audio()
         return True
@@ -241,7 +233,8 @@ class Controller:
     def begin(self, kind, path):
         if self.analysis is not None: self.analysis.offer(path, urgent=True)
         self.kind, self.track = kind, path
-        self.music_started = self.clock() if kind == 'music' else None
+        self.attack = self.values['music_fade_in_seconds']
+        self.release = self.values['music_fade_out_seconds']
         self.track_gain = 0.0
         if (self.analysis is not None and self.values['normalization_enabled']
                 and self.values['normalization_' + kind]):
@@ -255,8 +248,8 @@ class Controller:
         self.required_intact = True
         # Never fade audible speech. A return envelope is for music only.
         if self.resume_fade and kind == 'music' and self.values['return_fade_seconds']:
-            self.return_started = self.clock()
-        self.audio.volume = 0 if self.return_started is not None or (kind == 'music' and self.values['music_fade_in_seconds']) else effective_volume(
+            self.attack = self.values['return_fade_seconds']
+        self.audio.volume = 0 if kind == 'music' and self.attack else effective_volume(
             self.volume, self.values[kind + '_volume'], self.track_gain)
         self.audio.play(path)
         if self.history:

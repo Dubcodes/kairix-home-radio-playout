@@ -296,8 +296,11 @@ class PlayoutTests(unittest.TestCase):
         self.c.resume_fade = True
         self.tick()
         self.assertEqual(self.audio.level, 0)
+        self.audio.length = 5000
+        self.audio.position_ms = 1000
         self.tick(1)
         self.assertEqual(self.audio.level, 20)
+        self.audio.position_ms = 2000
         self.tick(1)
         self.assertEqual(self.audio.level, 40)
         self.c.stop_audio()

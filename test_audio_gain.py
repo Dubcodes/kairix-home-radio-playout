@@ -36,7 +36,8 @@ class GainTests(unittest.TestCase):
 
     def test_controller_uses_ready_analysis_and_preserves_return_fade(self):
         cfg = dict(DEFAULTS, auto_start=True)
-        clock, audio = Clock(), FakeAudio()
+        clock, audio = Clock(), PositionedAudio()
+        audio.position = lambda: (audio.pos, 5000)
         c = Controller(cfg, audio, None, clock,
                        analysis=Analysis({'lufs': -10, 'true_peak_dbtp': -2}))
         c.apply_settings({'normalization_enabled': True, 'music_volume': 50,
@@ -45,13 +46,32 @@ class GainTests(unittest.TestCase):
         c.begin('music', Path('test.mp3'))
         self.assertEqual(audio.volume, 0)
         clock.t += 1
+        audio.pos += 1000
         c.apply_volume()
         self.assertEqual(audio.volume, 10)
         clock.t += 1
+        audio.pos += 1000
         c.apply_volume()
         self.assertEqual(audio.volume, 20)
         c.apply_settings({'volume': 0})
         self.assertEqual(audio.volume, 0)
+
+    def test_interruption_during_attack_or_release(self):
+        for pos in (250, 750):
+            clock, audio = Clock(), PositionedAudio()
+            c = Controller(DEFAULTS, audio, None, clock)
+            c.apply_settings({'enabled': True, 'fade_seconds': 2,
+                              'music_fade_in_seconds': 1, 'music_fade_out_seconds': 1})
+            c.begin('music', Path('sample.wav'))
+            audio.pos = pos
+            c.apply_volume()
+            c.fade_out(clock())
+            self.assertEqual(audio.level, 20)
+            clock.t += 1
+            c.apply_settings({'volume': 40, 'fade_seconds': 10})
+            self.assertEqual(audio.level, 5)
+            clock.t += 1
+            self.assertTrue(c.fade_out(clock()))
 
     def test_spoken_categories_opt_out(self):
         cfg = dict(DEFAULTS, auto_start=True)
@@ -70,7 +90,10 @@ class GainTests(unittest.TestCase):
         c.begin('music', Path('song.mp3'))
         self.assertEqual(audio.level, 0)
         self.assertTrue(audio.intentional_fade)
-        clock.t += .5
+        clock.t += 4
+        c.apply_volume()
+        self.assertEqual(audio.level, 0)
+        audio.pos = 500
         c.apply_volume()
         self.assertEqual(audio.level, 40)
         clock.t += .5
