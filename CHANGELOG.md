@@ -3,7 +3,8 @@
 ## v0.2.0-dev — editor and operation hardening (unreleased)
 - The offline editor now uses explicit integer-field metadata, preserves
   fractional operational settings, checks nulls, and imports JSON without
-  prototype-setting merges. Browser validation covers these cases.
+  prototype-setting merges. Browser validation covers these cases. Python and
+  the editor now both require a valid integer MQTT port and strict TLS boolean.
 - Zero retained log backups now truncates the active log at its byte limit.
 - Successful track completion starts the next item without a fixed 200 ms
   retry delay; failures retain backoff.

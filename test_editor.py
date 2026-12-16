@@ -21,6 +21,11 @@ class EditorTests(unittest.TestCase):
         normalize(embedded['defaults'])
         self.assertIn('log_backups', embedded['integer_fields'])
         self.assertNotIn('show_cooldown_seconds', embedded['operational_integer_fields'])
+        for port in (0, 65536, 1883.5, True, None):
+            with self.subTest(port=port), self.assertRaises(ValueError):
+                normalize({'mqtt': {'port': port}})
+        with self.assertRaises(ValueError):
+            normalize({'mqtt': {'tls': None}})
 
     def test_browser_import_validate_and_download_round_trip(self):
         try:

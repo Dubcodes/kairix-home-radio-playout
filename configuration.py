@@ -54,6 +54,7 @@ NUMERIC_RANGES = {
     'history_max_bytes': (100000, 1000000000),
     'log_backups': (0, 20), 'watchdog_max_bytes': (100000, 100000000),
     'watchdog_backups': (0, 20), 'xschedule.timeout_seconds': (.05, 60),
+    'mqtt.port': (1, 65535),
 }
 INTEGER_FIELDS = {'library_max_entries', 'analysis_concurrency', 'analysis_queue_limit',
                   'analysis_cache_entries', 'analysis_cache_max_bytes',
@@ -116,6 +117,11 @@ def normalize(raw):
             raise ValueError(section + '.enabled must be a boolean')
     if type(cfg['mqtt']['publish_progress']) is not bool:
         raise ValueError('mqtt.publish_progress must be a boolean')
+    port = cfg['mqtt']['port']
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError('mqtt.port must be an integer from 1 to 65535')
+    if type(cfg['mqtt']['tls']) is not bool:
+        raise ValueError('mqtt.tls must be a boolean')
     timeout = cfg['xschedule']['timeout_seconds']
     low, high = NUMERIC_RANGES['xschedule.timeout_seconds']
     if type(timeout) not in (int, float) or not math.isfinite(timeout) or not low <= timeout <= high:
