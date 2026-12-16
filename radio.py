@@ -332,10 +332,12 @@ class MQTT:
             return
         if msg.retain: return  # never execute old retained commands
         now = time.monotonic()
+        urgent_stop = msg.topic == self.base + '/command' and value == 'stop'
         self.tokens = min(40, getattr(self, 'tokens', 40) + max(0, now - getattr(self, 'token_at', now)) * 20)
         self.token_at = now
-        if self.tokens < 1: return
-        self.tokens -= 1
+        if not urgent_stop:
+            if self.tokens < 1: return
+            self.tokens -= 1
         command = None
         if msg.topic == self.base + '/command':
             if value in ('start', 'stop', 'skip', 'play_show', 'viewer_show', 'play_special', 'play_required', 'play_advert', 'reset_settings'):
@@ -354,7 +356,15 @@ class MQTT:
                 return
         if command:
             try: self.commands.put_nowait(command)
-            except queue.Full: pass
+            except queue.Full:
+                if urgent_stop:
+                    # Preserve Stop under a command burst; the bounded main-loop
+                    # reader will reach it after the existing queued commands.
+                    try:
+                        self.commands.get_nowait()
+                        self.commands.put_nowait(command)
+                    except (queue.Empty, queue.Full):
+                        pass
 
     def discover(self):
         common = {'availability_topic': self.base + '/availability', 'device': {'identifiers': [self.uid], 'name': getattr(self, 'cfg', {}).get('station_name', 'Christmas Radio'), 'manufacturer': 'Kairix', 'model': 'Radio Controller', 'sw_version': '0.2.0-dev'}}

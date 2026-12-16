@@ -347,6 +347,18 @@ class MQTTCompatibilityTests(unittest.TestCase):
         mqtt.on_message(None, None, message)
         self.assertEqual(mqtt.commands.get_nowait()[:2], ('play_show', None))
 
+    def test_stop_survives_rate_limit_and_full_command_queue(self):
+        mqtt = self.mqtt(False)
+        mqtt.tokens = 0
+        mqtt.token_at = __import__('time').monotonic()
+        mqtt.commands = queue.Queue(maxsize=2)
+        mqtt.commands.put_nowait(('start', None))
+        mqtt.commands.put_nowait(('skip', None))
+        mqtt.on_message(None, None, Mock(topic='christmas/radio/command',
+                                        payload=b'stop', retain=False))
+        self.assertEqual([mqtt.commands.get_nowait()[0] for _ in range(2)],
+                         ['skip', 'stop'])
+
 
 if __name__ == '__main__':
     unittest.main()

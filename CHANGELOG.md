@@ -8,6 +8,8 @@
 - Zero retained log backups now truncates the active log at its byte limit.
 - Successful track completion starts the next item without a fixed 200 ms
   retry delay; failures retain backoff.
+- MQTT Stop bypasses ordinary command rate limits and displaces an older
+  queued command when the bounded queue is full.
 - Local LibVLC callback testing with generated WAV/FLAC/MP3 established that
   callback samples precede VLC's output volume stage. Final output gain and
   clip boundaries remain unverified.
