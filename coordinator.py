@@ -302,7 +302,7 @@ class Controller:
             outcome = self.audio.outcome() if hasattr(self.audio, 'outcome') else ('complete' if self.audio.finished() else None)
             if outcome is not None:
                 self.stop_audio(outcome)
-                self.retry_at = now + .2
+                self.retry_at = now if outcome == 'complete' else now + .2
         lead = self.values['fade_seconds'] if self.kind == 'music' else 0
         required_wanted = self.values['required_enabled'] and (self.required.due() or 'required' in self.manual or not self.required.fits(lead))
         can_required = required_wanted and now >= self.required.retry_at

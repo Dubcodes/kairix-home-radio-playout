@@ -45,6 +45,13 @@ class Tests(unittest.TestCase):
     def test_empty_category(self):
         for p in self.cfg['advert_folder'].iterdir(): p.unlink()
         r=Rotation(self.cfg); self.assertTrue(all(r.next()[0]=='music' for _ in range(8)))
+    def test_completed_track_starts_next_without_retry_delay(self):
+        self.c.scheduler = None
+        self.tick()
+        self.audio.done = True
+        self.tick()
+        self.assertIsNotNone(self.audio.path)
+        self.assertLessEqual(self.c.retry_at, self.clock.t)
     def test_fade_resume_and_cooldown(self):
         self.tick(); self.c.command('viewer_show'); self.tick(); self.assertEqual(self.c.mode,'fading')
         self.tick(.5); self.assertEqual(self.audio.level,40); self.tick(.5); self.assertIsNone(self.audio.path); self.assertEqual(self.s.calls,1)

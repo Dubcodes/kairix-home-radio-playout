@@ -302,7 +302,7 @@ class StandaloneTests(TemporaryProject):
                 patch('radio.Watchdog'), patch('radio.threading.Thread'), \
                 patch('radio.queue.Queue', return_value=commands), \
                 patch('radio.Controller.tick', tick), patch('radio.time.sleep'), \
-                patch('radio.logging.basicConfig'), patch('radio.RotatingFileHandler'), \
+                patch('radio.logging.basicConfig'), patch('radio.BoundedFileHandler'), \
                 patch('radio.urlopen', side_effect=AssertionError('No network')), \
                 patch('sys.stdout', new_callable=io.StringIO), \
                 self.assertLogs('radio', level='ERROR'):

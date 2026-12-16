@@ -2,13 +2,27 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from radio import Watchdog
+from radio import BoundedFileHandler, Watchdog
+import logging
 from configuration import DEFAULTS, normalize
 from coordinator import Controller
 from test_radio import Clock, FakeAudio
 
 
 class ReliabilityTests(unittest.TestCase):
+    def test_zero_log_backups_still_bounds_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/'radio.log'
+            handler = BoundedFileHandler(path, maxBytes=100, backupCount=0)
+            try:
+                for _ in range(100):
+                    handler.emit(logging.LogRecord('radio', logging.INFO, '', 0,
+                                                   'message ' * 4, (), None))
+            finally:
+                handler.close()
+            self.assertLessEqual(path.stat().st_size, 100)
+            self.assertEqual([p.name for p in Path(root).iterdir()], ['radio.log'])
+
     def test_watchdog_report_rotation_is_bounded(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root)/'watchdog.log'

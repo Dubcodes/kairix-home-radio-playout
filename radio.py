@@ -48,6 +48,21 @@ def disable_quickedit():
         LOG.exception('Could not disable console QuickEdit')
 
 
+class BoundedFileHandler(RotatingFileHandler):
+    """Treat zero backups as truncation, rather than unbounded append."""
+
+    def doRollover(self):
+        if self.backupCount:
+            return super().doRollover()
+        if self.stream:
+            self.stream.close()
+        self.stream = None
+        with open(self.baseFilename, 'w', encoding=self.encoding):
+            pass
+        if not self.delay:
+            self.stream = self._open()
+
+
 class Watchdog:
     # Independent of the controller and logging locks; capture all threads on a hang.
     def __init__(self, path, timeout=60, before_exit=None,
@@ -451,7 +466,8 @@ def main():
         return
     runtime_root = Path(args.config).resolve().parent
     log_name = 'radio-simulation.log' if args.simulate else 'radio.log'
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.StreamHandler(), RotatingFileHandler(runtime_root/log_name, maxBytes=cfg['log_max_bytes'], backupCount=cfg['log_backups'], encoding='utf-8')])
+    file_handler = BoundedFileHandler(runtime_root/log_name, maxBytes=cfg['log_max_bytes'], backupCount=cfg['log_backups'], encoding='utf-8')
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[logging.StreamHandler(), file_handler])
     disable_quickedit()
     commands = queue.Queue(maxsize=256)
     audio = Audio(cfg)
@@ -525,6 +541,8 @@ def main():
                 # Never close a SQLite connection still owned by a blocked writer.
                 analysis.cancel.set()
             watchdog.stop.set()
+            logging.getLogger().removeHandler(file_handler)
+            file_handler.close()
 
 
 if __name__ == '__main__':

@@ -244,6 +244,9 @@ class PlayoutTests(unittest.TestCase):
         self.finish()
         self.c.command('play_show')
         self.tick()
+        # A completed required clip now starts the next track immediately;
+        # allow its normal interruption fade before checking show deferral.
+        self.tick(self.c.values['fade_seconds'])
         self.assertEqual(scheduler.calls, 0)
         self.assertFalse(self.c.pending)
         self.assertNotIn('required', self.c.manual)
