@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import re
 
-from configuration import DEFAULTS, NUMERIC_RANGES, SCHEMA_VERSION
+from configuration import DEFAULTS, INTEGER_FIELDS, NUMERIC_RANGES, SCHEMA_VERSION
 from operational import SCHEMA
 
 
@@ -12,7 +12,10 @@ def schema():
             'operational': {key: {'default': spec[0], 'min': spec[1],
                                   'max': spec[2], 'label': spec[3]}
                             for key, spec in SCHEMA.items()},
-            'ranges': {key: list(bounds) for key, bounds in NUMERIC_RANGES.items()}}
+            'ranges': {key: list(bounds) for key, bounds in NUMERIC_RANGES.items()},
+            'integer_fields': sorted(INTEGER_FIELDS),
+            'operational_integer_fields': sorted(key for key, spec in SCHEMA.items()
+                                                 if type(spec[0]) is int)}
 
 
 def build(path=Path(__file__).with_name('Settings.html')):

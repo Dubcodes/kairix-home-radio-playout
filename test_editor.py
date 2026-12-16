@@ -19,6 +19,8 @@ class EditorTests(unittest.TestCase):
         embedded = json.loads(match.group(1))
         self.assertEqual(embedded, schema())
         normalize(embedded['defaults'])
+        self.assertIn('log_backups', embedded['integer_fields'])
+        self.assertNotIn('show_cooldown_seconds', embedded['operational_integer_fields'])
 
     def test_browser_import_validate_and_download_round_trip(self):
         try:
@@ -52,6 +54,20 @@ class EditorTests(unittest.TestCase):
                 page.evaluate("set('music_per_cycle',[4,1])")
                 page.locator('#validate').click()
                 self.assertIn('minimum', page.locator('#notice').inner_text())
+                page.evaluate("importDoc(JSON.parse('{\"schema_version\":2,\"__proto__\":{\"polluted\":true},\"operational_defaults\":{\"show_cooldown_seconds\":0.5}}'))")
+                self.assertFalse(page.evaluate('Object.prototype.polluted===true'))
+                self.assertEqual(page.evaluate("document.querySelector('[data-key=show_cooldown_seconds]').step"), 'any')
+                page.locator('#validate').click()
+                self.assertIn('valid', page.locator('#notice').inner_text())
+                page.evaluate("set('log_backups',1.5)")
+                page.locator('#validate').click()
+                self.assertIn('Invalid log_backups', page.locator('#notice').inner_text())
+                page.evaluate("set('log_backups',5);doc.mqtt.port=1883.5")
+                page.locator('#validate').click()
+                self.assertIn('Invalid mqtt.port', page.locator('#notice').inner_text())
+                page.evaluate("doc.mqtt.port=1883;doc.analysis_enabled=null")
+                page.locator('#validate').click()
+                self.assertIn('Invalid analysis_enabled', page.locator('#notice').inner_text())
             finally:
                 browser.close()
 
