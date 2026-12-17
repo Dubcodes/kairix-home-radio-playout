@@ -284,6 +284,26 @@ class PlayoutTests(unittest.TestCase):
         self.tick(.5)
         self.assertEqual(self.c.kind, 'required')
 
+    def test_refresh_latency_cannot_trigger_another_required_cycle(self):
+        scheduler = self.c.scheduler = FakeScheduler()
+        scheduler.select = lambda: {'name': 'tight', 'id': '1', 'duration_seconds': 112}
+        def slow_refresh(step):
+            self.clock.t += 2
+            return step
+        scheduler.refresh = slow_refresh
+        self.enable(required_on_start=False)
+        self.tick(10)
+        self.c.command('play_show')
+        self.tick()
+        self.tick(1)
+        self.tick()
+        self.assertEqual(self.c.kind, 'required')
+        self.finish()
+        self.assertFalse(self.c.pending)
+        self.assertFalse(self.c.manual)
+        self.assertEqual(scheduler.calls, 0)
+        self.assertIn('cannot fit', self.c.error)
+
     def test_show_duration_deferral_does_not_repeat_required_forever(self):
         scheduler = FakeScheduler()
         scheduler.select = lambda: {'name': 'long show', 'id': '1', 'duration_seconds': 200}

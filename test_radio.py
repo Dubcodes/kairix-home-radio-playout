@@ -62,6 +62,18 @@ class Tests(unittest.TestCase):
         self.c.rotation.kind='advert'; self.tick(); self.c.command('play_show'); self.tick(.5)
         self.assertEqual(self.c.mode,'show_queued'); self.assertEqual(self.s.calls,0); self.assertEqual(self.audio.level,80)
         self.audio.done=True; self.tick(.5); self.assertEqual(self.s.calls,1); self.assertIsNone(self.audio.path)
+    def test_observed_show_history_requires_two_idle_reads(self):
+        from unittest.mock import Mock
+        history = self.c.history = Mock()
+        self.s.state = 'playing'
+        self.tick()
+        self.tick(.5)
+        self.s.state = 'idle'
+        self.tick(.5)
+        history.record_event.assert_called_once_with('show', 'show', 'observed_active')
+        self.tick(.5)
+        history.record_event.assert_called_with('show', 'show', 'returned_idle')
+
     def test_external_show_and_offline(self):
         self.tick(); self.s.state='playing'; self.tick(.5); self.assertIsNone(self.audio.path)
         self.s.failed=True; self.tick(1); self.assertIsNone(self.audio.path)

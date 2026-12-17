@@ -29,6 +29,8 @@ class Controller:
         self.resume_fade = False
         self.pending = False
         self.show_step = None
+        self.show_waited = False
+        self.observed_show = None
         self.reserve_at = 0
         self.planning_warning = ''
         self.manual = set()
@@ -147,6 +149,7 @@ class Controller:
                 if not self.enabled or self.pending or self.busy or not self.online or self.status.get('status') != 'idle': return
                 if cmd == 'viewer_show' and self.clock() < self.cooldown_until: return
                 self.show_step = None
+                self.show_waited = False
                 self.pending = True
                 if self.history: self.history.record_event('show', '', 'requested', cmd)
                 LOG.info('Show requested (%s)', cmd)
@@ -162,10 +165,18 @@ class Controller:
             self.idle_reads = self.idle_reads + 1 if self.status['status'] == 'idle' else 0
             if self.status['status'] != 'idle':
                 if not self.busy: LOG.info('xSchedule playing: %s', self.status.get('step'))
+                if self.observed_show is None:
+                    self.observed_show = self.status.get('step', '')
+                    if self.history:
+                        self.history.record_event('show', self.observed_show, 'observed_active')
                 self.busy = True
                 self.show_hold_until = 0
                 self.pending = False
             elif self.busy and now >= self.show_hold_until and self.idle_reads >= 2:
+                if self.history:
+                    self.history.record_event('show', self.observed_show or '',
+                                              'returned_idle' if self.observed_show is not None else 'unconfirmed')
+                self.observed_show = None
                 self.busy = False
                 self.resume_fade = True
                 self.required.retry_at = 0  # first safe opportunity after a show
@@ -199,6 +210,13 @@ class Controller:
             self.error = 'Show duration budget exceeds required interval; show deferred'
             return
         if self.required.due() or not self.required.fits(duration):
+            if self.show_waited:
+                # Refresh latency or a duration change can consume even a fresh window.
+                self.pending = False
+                self.error = 'Show cannot fit after required playback'
+                if self.history: self.history.record_event('show', step['name'], 'deferred', self.error)
+                return
+            self.show_waited = True
             self.manual.add('required')
             return
         self.pending = False
@@ -401,6 +419,8 @@ class Controller:
                       'uptime_seconds': max(0, int(self.clock() - self.started_at)),
                       'last_successful_playback_utc': self.last_successful_playback_utc,
                       'settings_error': self.settings.error, 'error': self.error,
+                      'requested_vlc_volume': self._last_level if self.track else 0,
+                      'track_attenuation_db': self.track_gain,
                       'planning_warning': self.planning_warning,
                       'required_budget_seconds': self.required.reserve(),
                       'pending_show': self.pending, 'pending_categories': sorted(self.manual)})
