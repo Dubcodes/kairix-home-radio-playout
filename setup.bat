@@ -10,10 +10,14 @@ if errorlevel 1 goto fail
 if errorlevel 1 goto fail
 if not exist config.json copy /y config.example.json config.json >nul
 if errorlevel 1 goto fail
-echo Setup complete. Edit config.json before running.
+for %%D in ("Music" "Advertisements" "Specials" "Required Playouts") do (
+    if not exist "%%~D\" mkdir "%%~D" || goto fail
+)
+echo Setup complete. Add audio to Music and run start.bat.
+echo Use Settings.html for optional configuration.
 pause
 exit /b 0
 :fail
-echo Setup failed. Install 64-bit Python 3.11 or 3.12 and try again.
+echo Setup failed. Check write permissions, 64-bit Python and package installation output.
 pause
 exit /b 1

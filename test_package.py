@@ -31,6 +31,32 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(json.loads(config.read_text())['schema_version'], 2)
             self.assertFalse((extracted/'Music').exists())
 
+    def test_extracted_normal_and_watchdog_start_restore_live_settings(self):
+        with tempfile.TemporaryDirectory() as root:
+            with zipfile.ZipFile(build(Path(root)/'candidate.zip')) as bundle:
+                bundle.extractall(root)
+            extracted = Path(root)/NAME
+            (extracted/'config.json').write_bytes((extracted/'config.example.json').read_bytes())
+            data = extracted/'Data'
+            data.mkdir()
+            (data/'settings.json').write_text(json.dumps({
+                'schema_version': 1, 'overrides': {'volume': 37, 'enabled': False}}))
+            command = """
+import radio
+from unittest.mock import patch
+def check(c):
+    assert c.volume == 37 and not c.enabled
+    print('loaded saved settings')
+    raise KeyboardInterrupt
+with patch('radio.Audio'), patch('radio.console'), patch('radio.disable_quickedit'), patch('radio.Controller.tick', check):
+    radio.main()
+"""
+            for flags in ([], ['--recover']):
+                result = subprocess.run([sys.executable, '-c', command, *flags],
+                                        cwd=extracted, capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('loaded saved settings', result.stdout)
+
     def test_extracted_legacy_migration_backs_up_and_creates_defaults(self):
         with tempfile.TemporaryDirectory() as root:
             archive = build(Path(root)/'candidate.zip')

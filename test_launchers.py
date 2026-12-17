@@ -45,6 +45,8 @@ class LauncherTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 return result
             run('setup.bat')
+            for name in ('Music', 'Advertisements', 'Specials', 'Required Playouts'):
+                self.assertTrue((root/name).is_dir())
             self.assertEqual((root/'config.json').read_bytes(), (root/'config.example.json').read_bytes())
             (root/'config.json').write_text('{"private_test_setting": true}')
             run('setup.bat')
