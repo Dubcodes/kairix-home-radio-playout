@@ -112,7 +112,10 @@ class AnalysisService:
             key, file_id = ram_key(path), None
         else:
             try: file_id = identity(path, self.parameters)
-            except OSError: return False
+            except OSError:
+                with self.lock:
+                    self.verified.discard(ram_key(path))
+                return False
             key = file_id['path']
         with self.lock:
             self._prune_failures_locked()
@@ -141,9 +144,15 @@ class AnalysisService:
     def discover(self, libraries):
         """Called by the existing scan worker, never by the playback coordinator."""
         if not self.config['analysis_enabled'] or not self.available: return
-        for paths in libraries.values():
+        # Short protected libraries otherwise wait behind an entire music scan.
+        for kind in sorted(libraries, key=lambda k: (k != 'required', k == 'music')):
+            paths = libraries[kind]
             for path in paths:
-                if self.cancel.is_set() or self.jobs.full(): return
+                if self.cancel.is_set(): return
+                if self.jobs.full():
+                    # Still check identities already being used for playback.
+                    with self.lock:
+                        if ram_key(path) not in self.verified: continue
                 self.offer(path)
 
     def _work(self):
@@ -161,6 +170,7 @@ class AnalysisService:
                     if old and all(old.get(field) == value for field, value in file_id.items()):
                         with self.lock: self.verified.add(key)
                         continue
+                    with self.lock: self.verified.discard(key)
                     if retry_at > self.clock():
                         continue
                 result = self.analyzer(path, parameters=self.parameters,

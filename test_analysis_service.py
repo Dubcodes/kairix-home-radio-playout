@@ -122,6 +122,18 @@ class ServiceTests(unittest.TestCase):
         self.assertIsNotNone(audio.path)
         s.close()
 
+    def test_scan_invalidates_unreadable_and_changed_sources_under_load(self):
+        s = self.service()
+        self.addCleanup(s.close)
+        s.offer(self.file)
+        s.jobs.join()
+        self.assertIsNotNone(s.lookup_ready(self.file))
+        with patch.object(s.jobs, 'full', return_value=True):
+            self.file.unlink()
+            s.discover({'music': [self.file]})
+            self.assertIsNone(s.lookup_ready(self.file))
+        self.assertIsNotNone(s.lookup(self.file))
+
     def test_ready_lookup_never_resolves_and_failed_urgent_invalidates(self):
         s=self.service(); s.offer(self.file); self.wait(s)
         with patch('pathlib.Path.resolve', side_effect=AssertionError('filesystem access')):
