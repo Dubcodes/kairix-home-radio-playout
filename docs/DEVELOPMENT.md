@@ -272,3 +272,30 @@ gain, output true peak, audible fades and exact seek/trim boundaries still need
 an isolated post-volume capture before they can be claimed or enabled. The
 working attenuation-only and untrimmed playback paths remain in place.
 
+
+## Beta 1 validation record
+
+Run `python -m unittest discover -v` with FFmpeg and FFprobe on PATH for
+synthetic analysis. Optional Playwright tests use installed Chrome. Set
+KAIRIX_BROWSER to msedge to repeat in Edge. Both browsers passed at 360 px.
+To reproduce protocol testing in a disposable Python 3.12 environment,
+install paho-mqtt==2.1.0 and amqtt==0.12.2 and run `python broker_probe.py`
+from the repository. The broker is bound to a temporary loopback port and
+restarted once. This covers discovery, retained Start rejection, availability,
+progress, invalid and zero-ratio profiles, viewer handover to a fake scheduler,
+and enabled OFF. Validate actual HA entity IDs and cards separately.
+
+An accelerated 86,400-second run initially missed two deadlines after failures.
+With retries adjusted for remaining slack, `python soak.py` observed zero
+misses, 576 completed required clips, 1,271 simulated shows and 89 injected
+start failures. The maximum tick was 135.88 ms. The run exercised controller
+reconstruction 143 times, excluding native processes and physical devices.
+Peak traced Python allocation was 1,501,958 bytes. Pending history peaked at
+14 events. These figures are scenario measurements, not guarantees.
+
+FFmpeg measured 500 ms edges in WAV/FLAC and about 498 ms in MP3. The quiet
+fixture's 200 ms audible edges also fell below the silence threshold. Short
+bursts and silence produced unusable loudness and therefore no adjustment.
+Do not use threshold results alone to trim. Follow [acceptance](ACCEPTANCE.md)
+for the dedicated output recording procedure. No isolated post-volume endpoint
+was established. No positive gain, seeking or trimming is enabled.

@@ -1,4 +1,4 @@
-"""Kairix Home Radio Playout v0.2.0-dev — single-owner playback coordinator."""
+"""Kairix Home Radio Playout v0.2.0-beta.1 — single-owner playback coordinator."""
 import argparse
 from contextlib import ExitStack
 import faulthandler
@@ -401,7 +401,7 @@ class MQTT:
                 self.dropped = getattr(self, 'dropped', 0) + 1
 
     def discover(self):
-        common = {'availability_topic': self.base + '/availability', 'device': {'identifiers': [self.uid], 'name': getattr(self, 'cfg', {}).get('station_name', 'Christmas Radio'), 'manufacturer': 'Kairix', 'model': 'Radio Controller', 'sw_version': '0.2.0-dev'}}
+        common = {'availability_topic': self.base + '/availability', 'device': {'identifiers': [self.uid], 'name': getattr(self, 'cfg', {}).get('station_name', 'Christmas Radio'), 'manufacturer': 'Kairix', 'model': 'Radio Controller', 'sw_version': '0.2.0-beta.1'}}
         def entity(component, key, name, **fields):
             payload = dict(common, name=name, unique_id=self.uid + '_' + key, **fields)
             self.client.publish(f'homeassistant/{component}/{self.uid}/{key}/config', json.dumps(payload), qos=1, retain=True)

@@ -1,10 +1,11 @@
 """Build a source-only development ZIP from an explicit public file allowlist."""
 from pathlib import Path
 import zipfile
+import hashlib
 
 
 ROOT = Path(__file__).resolve().parent
-NAME = 'kairix-home-radio-playout-v0.2.0-dev'
+NAME = 'kairix-home-radio-playout-v0.2.0-beta.1'
 FILES = (
     'README.md', 'CHANGELOG.md', 'DEPENDENCIES.md', 'requirements.txt',
     'config.example.json', 'Settings.html', 'setup.bat', 'start.bat',
@@ -12,6 +13,7 @@ FILES = (
     'configuration.py', 'operational.py', 'persistence.py', 'playout.py',
     'rotation.py', 'library.py', 'audio_analysis.py', 'analysis_service.py',
     'audio_gain.py', 'playback_history.py', 'build_settings.py',
+    'output_check.py', 'soak.py', 'docs/ACCEPTANCE.md',
     'native_audio_probe.py', 'package.py', 'SECURITY.md',
     'docs/DEVELOPMENT.md', 'docs/MIGRATION.md', 'docs/OPERATIONAL_SETTINGS.md',
     'examples/home-assistant/README.md',
@@ -33,4 +35,7 @@ def build(destination=None):
 
 
 if __name__ == '__main__':
-    print(build())
+    path = build()
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    path.with_suffix('.zip.sha256').write_text(f'{digest}  {path.name}\n', encoding='ascii')
+    print(path, digest)

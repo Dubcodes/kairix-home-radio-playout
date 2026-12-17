@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.0-beta.1 — isolated Windows operator testing
+
+- Plan deferred shows and protected speech using xSchedule and verified audio durations.
+- Preserve playback fade levels and prioritize Stop during command floods.
+- Clean up incomplete startup and limit repeated watchdog restarts.
+- Simplify offline integration settings and add a dashboard and operator checks.
+- Keep automatic trimming and positive gain disabled pending output measurements.
+
 ## v0.2.0-dev — editor and operation hardening (unreleased)
 - The offline editor now uses explicit integer-field metadata, preserves
   fractional operational settings, checks nulls, and imports JSON without

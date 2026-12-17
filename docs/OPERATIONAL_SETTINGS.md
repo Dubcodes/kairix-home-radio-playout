@@ -1,7 +1,7 @@
 # Operational settings and scheduling — milestone 2
 
 The `operational.SCHEMA` mapping is the authoritative scalar schema shared by
-installation defaults, live controls and the future offline editor. It defines
+installation defaults, live controls and the offline editor. It defines
 types, bounds, defaults and labels. `config.json` retains paths, credentials,
 integration endpoints, audio device and scan options. No web server is used.
 
@@ -100,7 +100,8 @@ for independent instances; optional `mqtt.station_name` changes the device label
 
 All incoming messages have an 8192-byte limit; commands use a bounded 256-entry
 queue and 20/second rate limit (burst 40). Retained commands are ignored and queued
-commands older than 15 seconds are discarded, including settings. Reconnection
+ordinary commands older than 15 seconds are discarded, including settings.
+Stop and enabled OFF bypass throttling and go to the front of the queue. Reconnection
 resubscribes/rediscovers and waits for the main loop before publishing online.
 The health entity expires after 60 seconds. The watchdog remains the process-level
 hang safeguard. MQTT remains optional; failure does not stop standalone playback.
@@ -151,20 +152,27 @@ count as successful completion. Very short clips whose audible playback is never
 observed are conservatively treated as failures. Completion means software/LibVLC
 playback only; it is not confirmation of RF transmission or regulatory compliance.
 
-Current track duration comes from VLC. Safe short music finishes; long or unknown
-music is faded when due or when the deadline reserve is reached. New shows use an
-explicit adapter `duration_seconds`, an unambiguous `HH:MM:SS` length, or the
-configurable unknown-show budget. A show which would consume the remaining window
-waits for a required clip. A show too long even for a fresh window is rejected with
-an error, without an announcement replay loop.
+The coordinator uses VLC position and duration, falling back to verified
+analysis when available. It budgets the longest measured required clip or
+configured reserve, whichever is greater, plus the margin. It checks adverts
+and specials before selection and budgets the configured reserve for unknown
+speech. Set the reserve for the longest expected clip. Oversized required
+media raises a planning warning. A failed announcement retries after 5–30
+seconds according to available time. Active speech and external shows can
+still overrun deadlines.
 
-**Limits:** next-file duration analysis is not implemented. Unknown or unusually
-long spoken clips and externally started/overlong shows can overrun the deadline;
-speech/show integrity wins and overdue status remains visible. Configure the
-required reserve to cover your longest announcement plus the safety margin. An
-empty/muted required library blocks new requested shows until resolved or disabled,
-but normal radio can continue between retries. Keep announcement variants valid
-and test actual native playback in isolation before relying on these safeguards.
+xSchedule planning prefers lengthms, then duration_seconds, then M:SS or
+H:MM:SS with optional fractional seconds. Nonpositive durations and durations
+over 24 hours use the next source or unknown_show_seconds. A deferred request
+keeps its sequence and refreshes the ID and duration before handover.
+An impossible show is declined. The default finish_advert protects speech.
+Turning it off permits a show to interrupt the advert.
+
+Music start, end and return fades use media position. The interruption fade
+uses elapsed time from the current level and takes its duration when it starts.
+Attenuation settings and music fades take effect next track. Master and category
+volume changes are live. The maximum boost field is reserved for compatibility.
+Stop and enabled OFF supersede queued activation and settings profiles.
 
 ## Scanner recovery and remaining work
 
@@ -175,7 +183,3 @@ categories continue. Failed termination prevents replacement workers until exit 
 confirmed. Clean shutdown cancels work; watchdog exit makes a best-effort child
 termination without index/logging locks. Forced external process kills or abnormal
 OS termination still need operator investigation. No media is changed or copied.
-
-FFmpeg analysis, pre-start metadata/durations, trimming, history and the HTML editor
-remain subsequent work. Existing watchdog logs/restart policy still need bounded
-retention/backoff. No live server, crossfading or Linux distribution is introduced.

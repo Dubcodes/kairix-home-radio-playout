@@ -5,11 +5,11 @@ start playback and leave it running. Home Assistant/MQTT and xSchedule are optio
 Radio volume affects this application's LibVLC player only, never Windows master
 volume or xSchedule volume. No audio, VLC binaries or FFmpeg binaries are bundled.
 
-**Development status:** `main` and tag `v0.1.2` preserve the working Christmas Radio
-baseline. `develop/v0.2.0` contains the tested configuration/library and operational scheduling milestones;
-it is not a finished v0.2.0 release. Keep the production installation separate.
+**v0.2.0 beta 1** is for isolated Windows testing. Follow the
+[operator checklist](docs/ACCEPTANCE.md) before considering a production upgrade.
+The stable v0.1.2 installation should stay separate.
 
-## Quick start (development candidate)
+## Five-minute setup
 
 1. Install 64-bit Python and VLC 3.x. Python 3.12.2 is verified locally for offline
    tests; CI covers other versions. Native playback still needs operator testing.
@@ -18,9 +18,9 @@ it is not a finished v0.2.0 release. Keep the production installation separate.
    only when the private config is missing.
    Double-click `Settings.html` to edit that file offline. Save the result as
    `config.json` beside `radio.py` while playback is stopped.
-3. Run `start.bat`. The folders `Music`, `Advertisements`, `Specials` and
-   `Required Playouts` are created next to `config.json`. Add your audio to Music
-   and optionally Advertisements. Type `start` and Enter to enable playback.
+3. Setup creates the folders `Music`, `Advertisements`, `Specials` and
+   `Required Playouts` next to `config.json`. Add your audio to Music
+   and optionally Advertisements. Run `start.bat`. Type `start` and Enter to enable playback.
    Set `auto_start: true` to start automatically on future ordinary launches.
 4. Type `stop` to stop radio or `quit` to exit. New files are picked up by the
    background scan, normally within 30 seconds plus scan time.
@@ -89,7 +89,7 @@ radio console to reset them to installation defaults. The editor embeds a
 schema generated from Python with `python build_settings.py` after changing
 configuration definitions.
 
-Build a source-only development archive with `python package.py`. The archive
+Build the beta archive and SHA-256 sidecar with `python package.py`. The archive
 uses an explicit allowlist and excludes private configuration, `Data/`, logs,
 audio and tests. Its extracted `radio.py --check` path is covered by an offline
 test. This development archive is not a stable release or production upgrade.
@@ -115,7 +115,7 @@ does not prevent local playback. Legacy device IDs and default topics remain:
 | `christmas/radio/availability` | `online` / `offline` |
 
 Publish commands without retain. Old retained commands and stale transient
-commands are rejected. When xSchedule is disabled, only its three owned discovery
+commands are rejected. When xSchedule is disabled, its show discovery
 entries are cleared; radio controls remain. See [HA examples](examples/home-assistant/README.md).
 Use `viewer_show` for occupancy automation, never start xSchedule directly.
 
@@ -143,24 +143,26 @@ Stop other show playback and disconnect transmission hardware before listening.
 Simulation does not migrate config or write recovery settings and uses separate
 log names. Use `--config` pointing to a separate test directory for complete isolation.
 
-Logs live beside config. Radio logs currently rotate at 2 MB with three backups;
-watchdog logs remain unbounded until the reliability milestone. Exit 75 restarts
-through `start.bat` after five seconds and restores operational settings.
-Ordinary and watchdog startup now restore validated operational overrides from
-`Data/settings.json`; legacy recovery values migrate once if this file is missing.
-Changes debounce for five seconds and flush on clean exit. Required completion
-records persist immediately in `Data/required.json`. Both stay private. State
-publishes on changes and a 30-second heartbeat; progress is opt-in. See
-[the settings schema, MQTT profiles and deadline policy](docs/OPERATIONAL_SETTINGS.md).
+## Troubleshooting
 
-FFmpeg loudness/silence analysis, pre-start track durations, bounded history,
-watchdog retention/backoff and `Settings.html` remain pending. Native playback
-still needs operator validation. Software completion cannot confirm RF broadcast
-or regulatory compliance.
+- **No playback** — check that VLC and Python are both 64-bit. Run
+  `check.bat` and inspect folder counts, then enter `start` and `status`.
+  Verify radio and category volume, enabled categories and nonzero ratios.
+- **Waiting for xSchedule** — confirm the test scheduler is reachable.
+  Standalone installations should leave xSchedule disabled.
+- **Changes disappear** — stop playback before editing config.json. Use
+  `reset_settings` to restore installation defaults over saved overrides.
+- **Unexpected exits** — inspect radio.log and watchdog.log beside the config.
+  Both default to 5 MB and five backups. Exit 75 retries after 5–60 seconds.
+  Five healthy minutes reset backoff. Eight consecutive short failures stop
+  automatic recovery. Installation errors require correction before restart.
+- **Unchanged loudness** — check FFmpeg and FFprobe availability and wait for
+  verified measurements. Attenuation and music fade settings apply at track
+  start. Live volume still scales the active fade. Boost, automatic trimming
+  and calibrated output remain unavailable. Transitions can have gaps.
 
-Read the authoritative [handover](docs/CODEX_HANDOVER.md),
-[development record](docs/DEVELOPMENT.md) and [changelog](CHANGELOG.md).
-Optional background FFmpeg analysis can be enabled in `config.json`; it stores
-metadata in the ignored `Data/analysis.sqlite` cache. Playback remains unchanged.
-Linux/Pi native playback is not yet supported or verified. Original-code license
-and copyright holder await confirmation; see [dependency notes](DEPENDENCIES.md).
+Required completion describes observed player activity. It cannot confirm
+RF transmission or regulatory compliance. Linux and Raspberry Pi native
+playback remain unverified. See [dependencies](DEPENDENCIES.md),
+[security](SECURITY.md), [release notes](CHANGELOG.md) and
+[development notes](docs/DEVELOPMENT.md). Licensing awaits an owner decision.

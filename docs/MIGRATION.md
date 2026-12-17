@@ -44,6 +44,14 @@ For rollback, use a separate copy of tag `v0.1.2` plus the original private conf
 or its pre-migration `.bak.1`. Do not feed schema-2 arrays to the legacy engine.
 Backups may contain credentials and must remain private, along with runtime data.
 
+## Beta 1
+
+Extract into a separate directory and run setup.bat there. Setup creates the
+four default library folders. Preserve your private configuration, Data folder
+and backups separately. The beta does not require a new schema. The saved
+enabled preference can resume playback on an ordinary or watchdog restart.
+Use [the acceptance checklist](ACCEPTANCE.md) with synthetic audio first.
+
 ## Operator validation before any production change
 
 - In an isolated directory, add your test audio and verify standalone music,
