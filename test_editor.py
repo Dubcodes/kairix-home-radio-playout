@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -34,9 +35,9 @@ class EditorTests(unittest.TestCase):
             self.skipTest('Playwright unavailable')
         with sync_playwright() as playwright:
             try:
-                browser = playwright.chromium.launch(channel='chrome', headless=True)
+                browser = playwright.chromium.launch(channel=os.environ.get('KAIRIX_BROWSER', 'chrome'), headless=True)
             except Exception as exc:
-                self.skipTest('Chrome unavailable: ' + str(exc)[:100])
+                self.skipTest('Browser unavailable: ' + str(exc)[:100])
             try:
                 page = browser.new_page(accept_downloads=True)
                 page.goto(HTML.as_uri())
@@ -61,7 +62,13 @@ class EditorTests(unittest.TestCase):
                     self.assertEqual(result['custom'], {'preserve': 42})
                     self.assertEqual(result['mqtt']['host'], 'localhost')
                     normalize(result)
-                page.evaluate("set('music_per_cycle',[4,1])")
+                page.evaluate("importDoc({schema_version:2,music_folders:['Old, Music'],operational_defaults:{enabled:true,music_min:3,music_max:4}})")
+                self.assertTrue(page.locator('#setting-auto_start').is_checked())
+                self.assertEqual(page.get_by_label('music_per_cycle minimum', exact=True).input_value(), '3')
+                page.evaluate("set('auto_start',false)")
+                self.assertFalse(page.evaluate("get('enabled')"))
+                self.assertEqual(page.evaluate('doc.music_folders'), ['Old, Music'])
+                page.evaluate("importDoc({schema_version:2});set('music_per_cycle',[4,1])")
                 page.locator('#validate').click()
                 self.assertIn('minimum', page.locator('#notice').inner_text())
                 page.evaluate("importDoc(JSON.parse('{\"schema_version\":2,\"__proto__\":{\"polluted\":true},\"operational_defaults\":{\"show_cooldown_seconds\":0.5}}'))")
