@@ -70,12 +70,48 @@ cards:
         perform_action: button.press
         target:
           entity_id: button.christmas_radio_play_random_show
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: binary_sensor.christmas_radio_xschedule_connection
+        state: 'on'
+    card:
+      type: entities
+      entities:
+        - entity: switch.christmas_radio_automatic_shows
+          name: Viewer-triggered shows
   - type: entities
-    title: Radio settings
+    title: Rotation and levels
+    show_header_toggle: false
     entities:
-      - entity: switch.christmas_radio_automatic_shows
-        name: Viewer-triggered shows
+      - number.christmas_radio_minimum_music_tracks
+      - number.christmas_radio_maximum_music_tracks
+      - number.christmas_radio_minimum_advertisements
+      - number.christmas_radio_maximum_advertisements
+      - number.christmas_radio_music_volume
+      - number.christmas_radio_advertisement_volume
+      - number.christmas_radio_special_volume
+      - number.christmas_radio_required_playout_volume
+  - type: entities
+    title: Scheduling and audio
+    show_header_toggle: false
+    entities:
+      - switch.christmas_radio_specials_enabled
+      - switch.christmas_radio_periodic_specials
+      - switch.christmas_radio_required_playouts_enabled
+      - number.christmas_radio_required_target_interval_seconds
+      - number.christmas_radio_required_maximum_interval_seconds
+      - number.christmas_radio_music_interruption_fade_seconds
+      - number.christmas_radio_music_start_fade_seconds
+      - number.christmas_radio_music_end_fade_seconds
       - entity: switch.christmas_radio_loudness_attenuation_enabled
         name: Loudness attenuation
 # For Stop show, add the Stop button exposed by your xSchedule integration.
 # Kairix does not send an unverified stop-show command to xSchedule.
+  - type: entities
+    title: Diagnostics
+    entities:
+      - binary_sensor.christmas_radio_playback_loop_health
+      - binary_sensor.christmas_radio_required_playout_overdue
+      - sensor.christmas_radio_required_playout_error
+      - sensor.christmas_radio_last_error
